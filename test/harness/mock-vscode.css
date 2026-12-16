@@ -1,0 +1,36 @@
+/* Minimal VS Code webview theme variables for the local UI harness. */
+body.vscode-dark {
+  --vscode-editor-background: #1e1f22;
+  --vscode-editor-foreground: #bcbec4;
+  --vscode-foreground: #dfe1e5;
+  --vscode-descriptionForeground: #8c8f94;
+  --vscode-widget-border: #393b40;
+  --vscode-menu-background: #2b2d30;
+  --vscode-menu-foreground: #dfe1e5;
+  --vscode-list-hoverBackground: rgba(255, 255, 255, 0.06);
+  --vscode-list-activeSelectionBackground: #2e436e;
+  --vscode-list-activeSelectionForeground: #ffffff;
+  --vscode-textLink-foreground: #548af7;
+  --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --vscode-editor-font-family: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
+  --vscode-scrollbarSlider-background: rgba(255, 255, 255, 0.18);
+  --vscode-scrollbarSlider-hoverBackground: rgba(255, 255, 255, 0.3);
+}
+body.vscode-light {
+  --vscode-editor-background: #ffffff;
+  --vscode-editor-foreground: #1f2328;
+  --vscode-foreground: #333333;
+  --vscode-descriptionForeground: #6c707e;
+  --vscode-widget-border: #d3d5db;
+  --vscode-menu-background: #ffffff;
+  --vscode-menu-foreground: #1f2328;
+  --vscode-list-hoverBackground: rgba(0, 0, 0, 0.045);
+  --vscode-list-activeSelectionBackground: #cedbf7;
+  --vscode-list-activeSelectionForeground: #1f2328;
+  --vscode-textLink-foreground: #3574f0;
+  --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --vscode-editor-font-family: "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace;
+  --vscode-scrollbarSlider-background: rgba(0, 0, 0, 0.2);
+  --vscode-scrollbarSlider-hoverBackground: rgba(0, 0, 0, 0.35);
+}
+html, body { height: 100%; }

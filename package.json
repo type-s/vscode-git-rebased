@@ -1,0 +1,600 @@
+{
+  "name": "git-rebased",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.5.0",
+  "publisher": "thinkdream",
+  "author": "Allen Yang",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/type-s/vscode-git-rebased.git"
+  },
+  "homepage": "https://github.com/type-s/vscode-git-rebased#readme",
+  "bugs": {
+    "url": "https://github.com/type-s/vscode-git-rebased/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "merge",
+    "conflict",
+    "diff3",
+    "jetbrains",
+    "rebase"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "%capabilities.untrusted%"
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "gitRebased.showConflicts",
+        "title": "%command.showConflicts%",
+        "category": "Git Rebased",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "gitRebased.resolveFile",
+        "title": "%command.resolveFile%",
+        "category": "Git Rebased",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "gitRebased.resolveSimpleConflicts",
+        "title": "%command.resolveSimpleConflicts%",
+        "category": "Git Rebased",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "gitRebased.acceptYours",
+        "title": "%command.acceptYours%",
+        "category": "Git Rebased"
+      },
+      {
+        "command": "gitRebased.acceptTheirs",
+        "title": "%command.acceptTheirs%",
+        "category": "Git Rebased"
+      },
+      {
+        "command": "gitRebased.finishOperation",
+        "title": "%command.finishOperation%",
+        "category": "Git Rebased",
+        "icon": "$(check)"
+      },
+      {
+        "command": "gitRebased.abortOperation",
+        "title": "%command.abortOperation%",
+        "category": "Git Rebased",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "gitRebased.refresh",
+        "title": "%command.refresh%",
+        "category": "Git Rebased",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitRebased.tree.resolveFile",
+        "title": "%command.tree.resolveFile%",
+        "category": "Git Rebased",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "gitRebased.tree.acceptYours",
+        "title": "%command.tree.acceptYours%",
+        "category": "Git Rebased",
+        "icon": "$(arrow-left)"
+      },
+      {
+        "command": "gitRebased.tree.acceptTheirs",
+        "title": "%command.tree.acceptTheirs%",
+        "category": "Git Rebased",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "gitRebased.tree.revert",
+        "title": "%command.tree.revert%",
+        "category": "Git Rebased",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "gitRebased.tree.openFile",
+        "title": "%command.tree.openFile%",
+        "category": "Git Rebased",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "gitRebased.remotes.manage",
+        "title": "%command.remotes.manage%",
+        "category": "Git Rebased",
+        "icon": "$(cloud)"
+      },
+      {
+        "command": "gitRebased.remotes.add",
+        "title": "%command.remotes.add%",
+        "category": "Git Rebased",
+        "icon": "$(add)"
+      },
+      {
+        "command": "gitRebased.remotes.tree.edit",
+        "title": "%command.remotes.edit%",
+        "category": "Git Rebased",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "gitRebased.remotes.tree.remove",
+        "title": "%command.remotes.remove%",
+        "category": "Git Rebased",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "gitRebased.remotes.tree.fetch",
+        "title": "%command.remotes.fetch%",
+        "category": "Git Rebased",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "gitRebased.remotes.tree.copyUrl",
+        "title": "%command.remotes.copyUrl%",
+        "category": "Git Rebased",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "gitRebased.remotes.refresh",
+        "title": "%command.remotes.refresh%",
+        "category": "Git Rebased",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitRebased.openGitView",
+        "title": "%command.openGitView%",
+        "category": "Git Rebased",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "gitRebased.quick.fetch",
+        "title": "%command.quick.fetch%",
+        "category": "Git Rebased",
+        "icon": "$(repo-fetch)",
+        "enablement": "gitRebased.hasRepos && !gitRebased.quickBusy"
+      },
+      {
+        "command": "gitRebased.quick.pull",
+        "title": "%command.quick.pull%",
+        "category": "Git Rebased",
+        "icon": "$(repo-pull)",
+        "enablement": "gitRebased.hasRepos && !gitRebased.quickBusy"
+      },
+      {
+        "command": "gitRebased.quick.push",
+        "title": "%command.quick.push%",
+        "category": "Git Rebased",
+        "icon": "$(repo-push)",
+        "enablement": "gitRebased.hasRepos && !gitRebased.quickBusy"
+      },
+      {
+        "command": "gitRebased.quick.commit",
+        "title": "%command.quick.commit%",
+        "category": "Git Rebased",
+        "icon": "$(git-commit)",
+        "enablement": "gitRebased.hasRepos"
+      }
+    ],
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "gitRebased.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "zh"
+          ],
+          "enumDescriptions": [
+            "%config.language.auto%",
+            "%config.language.en%",
+            "%config.language.zh%"
+          ],
+          "default": "auto",
+          "description": "%config.language.description%"
+        },
+        "gitRebased.autoOpenConflicts": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.autoOpenConflicts.description%"
+        },
+        "gitRebased.autoApplyNonConflicting": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.autoApplyNonConflicting.description%"
+        },
+        "gitRebased.collapseUnchangedFragments": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.collapseUnchangedFragments.description%"
+        },
+        "gitRebased.synchronizeScrolling": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.synchronizeScrolling.description%"
+        },
+        "gitRebased.showResolvedFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showResolvedFiles.description%"
+        },
+        "gitRebased.pullStrategy": {
+          "type": "string",
+          "enum": [
+            "merge",
+            "rebase",
+            "ff-only"
+          ],
+          "enumDescriptions": [
+            "%config.pullStrategy.merge%",
+            "%config.pullStrategy.rebase%",
+            "%config.pullStrategy.ffOnly%"
+          ],
+          "default": "merge",
+          "description": "%config.pullStrategy.description%"
+        },
+        "gitRebased.showScmActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showScmActions.description%"
+        },
+        "gitRebased.showEditorActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showEditorActions.description%"
+        },
+        "gitRebased.showStatusBarActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showStatusBarActions.description%"
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitRebased",
+          "title": "%container.title%",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitRebased": [
+        {
+          "id": "gitRebased.gitView",
+          "name": "%view.git.name%",
+          "type": "webview"
+        },
+        {
+          "id": "gitRebased.conflictsView",
+          "name": "%view.conflicts.name%",
+          "icon": "media/activity.svg"
+        },
+        {
+          "id": "gitRebased.remotesView",
+          "name": "%view.remotes.name%"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "gitRebased.conflictsView",
+        "contents": "%view.welcome%",
+        "when": "!gitRebased.hasConflicts && !gitRebased.hasOperation"
+      },
+      {
+        "view": "gitRebased.remotesView",
+        "contents": "%view.remotes.welcome%",
+        "when": "!gitRebased.hasRepos"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "gitRebased.tree.resolveFile",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.tree.acceptYours",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.tree.acceptTheirs",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.tree.revert",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.tree.openFile",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.remotes.tree.edit",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.remotes.tree.remove",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.remotes.tree.fetch",
+          "when": "false"
+        },
+        {
+          "command": "gitRebased.remotes.tree.copyUrl",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "gitRebased.showConflicts",
+          "when": "view == gitRebased.conflictsView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitRebased.refresh",
+          "when": "view == gitRebased.conflictsView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitRebased.abortOperation",
+          "when": "view == gitRebased.conflictsView && gitRebased.hasOperation",
+          "group": "1_operation@1"
+        },
+        {
+          "command": "gitRebased.remotes.add",
+          "when": "view == gitRebased.remotesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitRebased.remotes.manage",
+          "when": "view == gitRebased.remotesView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitRebased.remotes.refresh",
+          "when": "view == gitRebased.remotesView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "gitRebased.refresh",
+          "when": "view == gitRebased.gitView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitRebased.remotes.manage",
+          "when": "view == gitRebased.gitView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitRebased.showConflicts",
+          "when": "view == gitRebased.gitView",
+          "group": "navigation@3"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "gitRebased.quick.fetch",
+          "when": "scmProvider == git && gitRebased.hasRepos && config.gitRebased.showScmActions",
+          "group": "navigation@10"
+        },
+        {
+          "command": "gitRebased.quick.pull",
+          "when": "scmProvider == git && gitRebased.hasRepos && config.gitRebased.showScmActions",
+          "group": "navigation@11"
+        },
+        {
+          "command": "gitRebased.quick.push",
+          "when": "scmProvider == git && gitRebased.hasRepos && config.gitRebased.showScmActions",
+          "group": "navigation@12"
+        },
+        {
+          "command": "gitRebased.quick.commit",
+          "when": "scmProvider == git && gitRebased.hasRepos && config.gitRebased.showScmActions",
+          "group": "navigation@13"
+        }
+      ],
+      "scm/repository": [
+        {
+          "command": "gitRebased.quick.fetch",
+          "when": "scmProvider == git && gitRebased.hasRepos",
+          "group": "1_gitRebased@1"
+        },
+        {
+          "command": "gitRebased.quick.pull",
+          "when": "scmProvider == git && gitRebased.hasRepos",
+          "group": "1_gitRebased@2"
+        },
+        {
+          "command": "gitRebased.quick.push",
+          "when": "scmProvider == git && gitRebased.hasRepos",
+          "group": "1_gitRebased@3"
+        },
+        {
+          "command": "gitRebased.quick.commit",
+          "when": "scmProvider == git && gitRebased.hasRepos",
+          "group": "1_gitRebased@4"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "gitRebased.quick.fetch",
+          "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
+          "group": "navigation@10"
+        },
+        {
+          "command": "gitRebased.quick.pull",
+          "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
+          "group": "navigation@11"
+        },
+        {
+          "command": "gitRebased.quick.push",
+          "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
+          "group": "navigation@12"
+        },
+        {
+          "command": "gitRebased.quick.commit",
+          "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
+          "group": "navigation@13"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "gitRebased.tree.resolveFile",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileUnresolved",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitRebased.tree.acceptYours",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileUnresolved",
+          "group": "inline@2"
+        },
+        {
+          "command": "gitRebased.tree.acceptTheirs",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileUnresolved",
+          "group": "inline@3"
+        },
+        {
+          "command": "gitRebased.tree.revert",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileResolved",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitRebased.tree.openFile",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileResolved",
+          "group": "inline@2"
+        },
+        {
+          "command": "gitRebased.tree.resolveFile",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileUnresolved",
+          "group": "context@1"
+        },
+        {
+          "command": "gitRebased.tree.revert",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileResolved",
+          "group": "context@1"
+        },
+        {
+          "command": "gitRebased.tree.openFile",
+          "when": "view == gitRebased.conflictsView && viewItem == conflictFileResolved",
+          "group": "context@2"
+        },
+        {
+          "command": "gitRebased.remotes.add",
+          "when": "view == gitRebased.remotesView && viewItem == remotesRepo",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitRebased.remotes.add",
+          "when": "view == gitRebased.remotesView && viewItem == remotesRepo",
+          "group": "1_add@1"
+        },
+        {
+          "command": "gitRebased.remotes.manage",
+          "when": "view == gitRebased.remotesView && viewItem == remotesRepo",
+          "group": "1_add@2"
+        },
+        {
+          "command": "gitRebased.remotes.add",
+          "when": "view == gitRebased.remotesView && viewItem == remotesEmpty",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitRebased.remotes.add",
+          "when": "view == gitRebased.remotesView && viewItem == remotesEmpty",
+          "group": "1_add@1"
+        },
+        {
+          "command": "gitRebased.remotes.tree.fetch",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "inline@1"
+        },
+        {
+          "command": "gitRebased.remotes.tree.edit",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "inline@2"
+        },
+        {
+          "command": "gitRebased.remotes.tree.remove",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "inline@3"
+        },
+        {
+          "command": "gitRebased.remotes.tree.edit",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "gitRebased.remotes.tree.fetch",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "1_edit@2"
+        },
+        {
+          "command": "gitRebased.remotes.tree.copyUrl",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "gitRebased.remotes.tree.remove",
+          "when": "view == gitRebased.remotesView && viewItem == gitRemote",
+          "group": "9_remove@1"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package": "pnpm run build && vsce package --no-dependencies",
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build",
+    "test:ui": "pnpm run build && node scripts/ui-smoke.mjs",
+    "screenshots": "pnpm run build && node scripts/ui-screenshots.mjs",
+    "demo:repo": "node scripts/demo-repo.mjs",
+    "test:integration": "pnpm run build && node test/integration/runTest.cjs",
+    "test:all": "pnpm run check && pnpm run test:ui && pnpm run test:integration"
+  },
+  "dependencies": {
+    "diff": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.56.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@10.26.2",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e1f22",
+    "theme": "dark"
+  }
+}
