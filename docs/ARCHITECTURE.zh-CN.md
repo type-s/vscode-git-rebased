@@ -1,0 +1,318 @@
+# 架构说明
+
+[English](ARCHITECTURE.md) | [简体中文](ARCHITECTURE.zh-CN.md)
+
+Git Rebased 分为四层，依赖方向严格单向：
+
+```
+src/shared  ◄──────────────┐
+   ▲                       │
+src/core（纯 TS）           │
+   ▲                       │
+src/host（VS Code API）─────┘   src/webview（浏览器打包产物）
+                                  │
+                         引用 src/core + src/shared
+```
+
+- `src/core` 与 `src/shared` **不依赖** VS Code 或 DOM（`src/shared/protocol.ts` 仅引用核心层的类型）。它们可以运行在 Node、Vitest 以及浏览器打包产物中。
+- `src/host` 只能运行在 Node/VS Code 宿主中，由 esbuild 打包为 `dist/extension.js`（`platform: node`、`format: cjs`，`vscode` 作为 external）。
+- `src/webview` 只运行在浏览器中，打包为 `dist/webview/conflicts.{js,css}`、`dist/webview/merge.{js,css}`、`dist/webview/remotes.{js,css}` 与 `dist/webview/gitview.{js,css}`。冲突与合并产物各自包含一份纯合并引擎副本，因此编辑与冲突操作即时完成且无需联网；远程仓库与 Git 侧边栏产物只需要共享规则与协议代码。
+
+## 1. 合并引擎（`src/core/mergeEngine.ts`、`src/core/diff.ts`）
+
+引擎从 `base`、`left`（你的版本）与 `right`（对方版本）三个行数组计算出对齐的三方合并块。
+
+### 1.1 行级与字符级差异
+
+- `computeLineChanges(base, side)` 使用 jsdiff 的 Myers `diffArrays`，把相邻的删除/新增部分合并为 `{ baseStart, baseEnd, sideStart, sideEnd }` 替换更改。base 区间为空表示插入，side 区间为空表示删除。`diff.ts` 还提供单行的字符级更改 `computeTextChanges`。
+
+### 1.2 合并为块
+
+两侧的更改通过并查集合并。两个更改在 base 区间上“相互作用”时归入同一组：
+
+- 非空区间 vs 非空区间：`a.start < b.end && b.start < a.end`（重叠）；
+- 插入点 `p` vs 非空区间 `[s, e)`：仅在严格位于内部时（`s < p < e`）归组；
+- 两个插入点位于同一 base 位置的插入：归组。
+
+位于另一侧替换区间边界上的插入会保持为独立块，从而可以干净地合并。一侧的大范围更改可以把另一侧的多个更改聚合到一起（例如右侧替换了 3 行，而左侧修改其中两行）；块内某一侧的内容通过切片公式提取，包含该侧在区间内的更改以及夹在其中的未更改 base 行。
+
+块按 `(baseStart, baseEnd)` 排序，因此位置 `p` 的插入块排在从 `p` 开始的替换块之前。每个块保存 `baseLines`、`leftLines`、`rightLines`（某一侧在该 base 区间展示的内容；若该侧未改动此区间则为未更改的 base 行）。
+
+### 1.3 块分类
+
+- 仅左侧更改 → `left`
+- 仅右侧更改 → `right`
+- 两侧都更改且结果相同 → `identical`
+- 两侧都更改且结果不同 → 尝试 `mergeSimpleLines`：
+  - 两侧替换的行数与 base 区间行数相同（保持行数且非空）；
+  - 对每一行调用 `mergeLineChars`：用 `diffChars` 计算两侧相对 base 的字符更改，去除完全相同的更改，再两两检查是否相互作用。兼容的更改（包括位于另一更改边界上的插入）一起应用；相互重叠的不同更改返回 `null`；
+  - 所有行都能合并 → `simple`，并保存 `mergedLines`；
+  - 否则 → `conflict`。
+
+### 1.4 决策与结果计算
+
+每个块保存 `leftChoice` / `rightChoice`（`pending | accepted | ignored`）、`simpleMerged` 与 `manual`。`getBlockResultLines(block)` 是结构化结果的唯一来源：
+
+- `left` / `right`：已接受时取该侧内容，否则取 base 行；
+- `identical`：两侧均接受时应用一次，否则取 base；
+- `simple`：`simpleMerged` 时取 `mergedLines`，否则取已接受一侧，否则取 base；
+- `conflict`：取已接受一侧，否则取 base。
+
+操作：
+
+- `acceptSide(block, side)`：接受该侧；对冲突块会同时把另一侧标记为忽略（从而解决冲突）。
+- `ignoreSide(block, side)`：忽略该侧。对已合并的简单冲突，忽略一侧会保留另一侧的接受结果。冲突两侧都忽略时保留 base 行并视为已解决。
+- `ignoreBlock`：忽略两侧。
+- `resolveSimple`：把简单块标记为字符合并解决。
+- `resetBlock`：恢复为待定状态。
+- `applyNonConflicting(scope)`：按 `left` / `right` / `all` 接受仅左侧、仅右侧或完全相同的块；冲突与简单冲突永远不会被触碰（与 JetBrains 行为一致）。
+- `acceptAllConflicts(side)`：把所有冲突块都解析为某一侧。
+
+当冲突/简单块被手动编辑、已字符合并、已接受某一侧或两侧均忽略时，`isBlockResolved` 为真。`summarizeBlocks` 统计 `changes`（每一侧的更改各计一次；相同更改计一次）、总冲突数与剩余冲突数、简单冲突数。
+
+`autoMergeFile` 供“解决所有简单冲突”使用：仅当所有块都是非冲突或简单冲突（无硬冲突、非二进制）时才返回完整合并结果，同时应用所有非冲突更改并合并所有简单冲突。
+
+## 2. 可编辑文档（`src/core/mergeDocument.ts`）
+
+合并窗口在手动编辑后不会重新从块渲染，而是维护一组**单元（units）**：
+
+- `equal`：一行未更改的 base（左右为该行，结果初始也为该行）；
+- `block`：一个合并块（左右取块中的行，结果由块决策决定）；
+- `manual`：插入在未更改区域中的仅结果行（左右为空）。
+
+每个单元按 `rowCount = max(leftLines.length, resultLines.length, rightLines.length)` 生成显示行并顶部对齐；较短的窗格产生空行单元。三个窗格的行号在整个单元列表上连续计算，因此空行与折叠区间都不会破坏行号对齐。
+
+### 编辑模型
+
+- **手动编辑基于行**：输入会更新该行的单元；`Enter`、`Tab`、`Backspace`、`Delete`、选区替换、粘贴和剪切全部通过 `replaceRange(start, end, text)` 完成，位置为 `{ unitIndex, lineIndex, col }`。
+- 单行编辑留在当前单元内；跨行替换会把受影响的行合并进起始单元，清空中间单元的结果行，保留结束行的后缀，并移除空的 `manual` 单元。
+- 修改块单元会设置 `block.manual = true`，表示手动解决冲突，并使其行号槽按钮变为非激活状态。之后执行接受/忽略/应用会清除 `manual` 并从结构化结果重新同步该单元。
+- 原生 contenteditable 输入与输入法组合输入通过 `setLineText` 同步；结构性按键在 Webview 中通过 `replaceRange` 处理，确保跨单元格选区保持一致。
+- `serialize()` 保存块选择以及每个单元的类型与文本；`restore()` 会验证保存的结构是否仍匹配重新构建的块模型（块数量、base 行、equal 单元的 base 索引一致）。无效或过期的状态会被安全拒绝。
+
+### 折叠与持久化
+
+- `getVisibleEntries(collapse, expandedRuns, context=2)` 把长度超过 `2 * context + 1` 的连续未更改 `equal` 单元折叠为 `{ hiddenCount, runKey }` 占位条目；`getHiddenUnitIds` 返回隐藏的单元 id，而 `buildRows(hidden)` 仍会推进行号。
+- 序列化状态也用于**保存并关闭**的部分会话（保存在 `workspaceState` 中）。
+
+## 3. Git 层（`src/core/git.ts`、`src/core/text.ts`）
+
+- `runGitBuffer` 不经 shell 直接启动 `git`，设置 `LC_ALL=C`、`GIT_TERMINAL_PROMPT=0`、`GIT_OPTIONAL_LOCKS=0`（使 `git status` 等只读查询不会占用索引锁而与写命令竞争），可通过 stdin 输入（用于 `update-index --index-info`），并用 Buffer 收集 stdout（blob 可能为二进制或很大）。
+- `inspectRepo(root)` 运行 `git status --porcelain=v2 -z --branch --untracked-files=no` 与 `git ls-files -u -z`，然后检查绝对 git 目录：
+  - `rebase-merge/` 或 `rebase-apply/`（存在 `applying` 时为 `am`，否则为 `rebase`），
+  - `MERGE_HEAD`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`，
+  - 存在未合并条目但无操作标记时归为 `generic`。
+  - 分支标签来自 `MERGE_MSG`（`extractMergeSource`）、`rebase-merge/{head-name,onto,stopped-sha}`、`REBASE_HEAD`、提交哈希或 `git name-rev`。签名包含操作类型、相关哈希以及索引 mtime，因此外部操作也能被识别。
+- **阶段映射**：`mapStagesForKind` 返回 `{base: 第 1 阶段, left: 第 2 阶段, right: 第 3 阶段}`；但在变基期间 `left = 第 3 阶段`（被重放的本地提交）、`right = 第 2 阶段`（上游）。缺失阶段代表被删除的一侧。
+- `loadMergeInputs` 用 `git cat-file blob` 读取 blob，通过 NUL 字节检测二进制，用 `decodeText` 解码文本（UTF-8、BOM、CRLF 检测、统一为 LF 行）并记录格式元数据；缺失一侧视为空行数组。
+- **写入**：
+  - 文本结果：`serializeText(lines, meta)`（行数组为空时写出空文件），写入工作区文件后执行 `git add -- path`；
+  - 删除结果：删除文件并执行 `git rm -f --ignore-unmatch`；
+  - 二进制/整侧选择：写入原始 blob Buffer 后 `git add`，若该侧缺失则删除；
+  - **保存并关闭**：仅写工作区文件（不暂存）。
+- **还原**：先 `git rm --cached -q -f --ignore-unmatch`，再把原始各阶段条目输入 `git update-index --index-info`，最后 `git checkout --conflict=merge -- path` 重建冲突标记。
+- **完成操作**：`continueOperation` 对合并执行 `git commit --no-edit`，对变基/拣选/还原/am 执行 `git -c core.editor=true <op> --continue` 并设置 `GIT_EDITOR=true` / `GIT_SEQUENCE_EDITOR=true`。`abortOperation` 执行对应的 `--abort`。
+- **元数据**：`getRevisionInfo` 通过 `git log -1 --format=...` 读取提交元数据；`getBlameInfo` 解析 `git blame -L n,n --porcelain <ref>`。
+
+### 3.1 远程仓库底层操作
+
+- `git.ts` 中的 `readRemotes(root)` 解析 `git config --null --get-regexp '^remote\.'`（第一个 `remote.<name>.url` 作为获取 URL，可选的 `pushurl` 单独保留），过滤没有 URL 的条目并用 `compareRemoteNames` 排序（`origin` 最前，其余按码点顺序）。结果属于 `RepoInspection.remotes`，因此也进入每个快照。
+- `src/core/remotes.ts` 以真实 Git 命令封装远程仓库修改与网络检查，并统一使用 `--` 结束选项：`git remote add -- <name> <url>`、`git remote rename -- <old> <new>`、`git remote set-url -- <name> <url>`、`git remote remove -- <name>`、`git fetch -- <name>`（120 秒超时）与 `git ls-remote -- <url>`（20 秒超时，返回 `{ ok, error? }`）。`runGitBuffer` 新增可选 `timeoutMs`，超时会终止子进程并抛出 `GitError`（`allowFailure` 时返回失败结果）。
+- `isValidRemoteName` 位于 `src/shared/remoteRules.ts`，使宿主与浏览器产物使用同一套 Git 引用名称规则校验名称（禁止空名称、以 `-` 开头、空白或控制字符、`..`、`@{`、`~^:?*[\`、空路径组件、以 `.` 开头或 `.lock` 结尾的组件）。
+
+### 3.2 工作区状态与操作（`src/core/worktree.ts`、`src/core/operations.ts`）
+
+- `readWorktreeStatus(root)` 运行 `git status --porcelain=v2 -z --branch --untracked-files=all` 与 `git log -1 --format=...`，生成 `{ branch, detached, hasHead, upstream?, ahead, behind, files, lastCommit? }`。`parsePorcelainV2Status` 是纯解析器，处理分支头（`# branch.oid`、`branch.head`、`branch.upstream`、`branch.ab`）、普通更改（`1 `）、带 NUL 分隔原路径的重命名/复制（`2 `）、未合并条目（`u ` → `conflicted`）与未跟踪文件（`? ` → `untracked`）。每个文件包含 `{ path, origPath?, status, staged, hasUnstaged }`，列表按路径排序。
+- `commitChanges(root, { message, amend, paths, forceAll })` 会修剪并校验提交消息、重新读取最新工作区状态、拒绝未解决冲突与空选择（修改上次提交除外），先将已暂存但未选中的文件取消暂存（首个提交前使用 `git rm --cached`），再用 `git add -A -- <path>` 暂存每个选中路径（重命名只传新路径），最后执行 `git commit [--amend] -m <message>`。返回 `{ hash, shortHash, subject, message }`，失败时抛出带稳定错误码的 `OperationError`（`EMPTY_MESSAGE`、`NO_CHANGES`、`UNRESOLVED_CONFLICTS`、`DETACHED_HEAD`、`NO_REMOTE`）。
+- `pushChanges(root)` 要求处于分支上（分离 HEAD 会被拒绝），有上游时执行 `git push`，否则选择 `origin`（或第一个远程仓库）执行 `git push --set-upstream -- <remote> <branch>`，返回 `{ pushed, branch, remote?, setUpstream }`。`pullChanges(root, strategy)` 将 `merge` / `rebase` / `ff-only` 映射为 `git pull --no-rebase` / `--rebase` / `--ff-only`。`fetchAllRemotes(root)` 要求至少有一个远程仓库，并带超时执行 `git fetch --all`。`rollbackPaths(root, paths)` 会删除未跟踪文件、移除新增并暂存的文件（`git rm -f` 加删除文件）、通过 `git restore --source=HEAD --staged --worktree -- <path>` 恢复已跟踪文件（已暂存的重命名会删除新路径并恢复原路径），并拒绝冲突路径。
+
+## 4. 扩展宿主（`src/host/`）
+
+### 4.1 `RepoManager`
+
+- 从工作区文件夹以及当前/可见编辑器发现仓库（`git rev-parse --show-toplevel`）。
+- 监听每个仓库的 git 目录（`fs.watch` 监听 `index`、`HEAD`、`MERGE_HEAD`、`MERGE_MSG`、`CHERRY_PICK_HEAD`、`REVERT_HEAD`、`REBASE_HEAD`、`rebase-merge`、`rebase-apply` 等），200ms 防抖。刷新通过 Promise 链串行化。
+- 每次刷新构建 `RepoSnapshot`：
+  - 根据当前冲突/操作裁剪进度跟踪器；
+  - 分析每个未解决冲突（加载输入、构建块、统计总/硬/简单冲突数、二进制标记、两侧状态，以及由已保存选择计算的部分进度）；
+  - 从跟踪器加入已解决条目；
+  - 计算 `canResolveAllSimple` 与 `canFinish`；
+  - 通过 `readWorktreeStatus(root)` 与 `inspectRepo` 并行构建包含 `worktree: WorktreeStatus` 的快照。
+- 公开操作（`resolveWholeFile`、`resolveAllSimple`、`applyTextResult`、`applyBinaryResult`、`savePartial`、`revertResolution`、`buildMergeInit`、`finish`、`abort`）始终先重新检查最新 Git 状态再修改，然后更新跟踪器并刷新。
+
+### 4.2 `TrackerStore`
+
+在 `workspaceState` 中按仓库存储：
+
+- 仓库操作类型；
+- 每个文件：原始第 1/2/3 阶段（用于还原）、总/已解决冲突数、`resolved`、解决类型、可选的 `SavedMergeState` 与部分进度计数。
+
+裁剪规则：
+
+- 合并/变基/拣选/还原/am 已结束时，删除该仓库的跟踪记录；
+- 通用解决（stash pop）会保留到用户完成或中止；
+- 再次冲突的已解决条目会被丢弃；
+- 已不再处于未合并状态的部分条目（被外部暂存）会升级为已解决。
+
+### 4.3 `AppController`
+
+负责协调界面与行为：
+
+- 拥有面板、树视图提供器、树视图与状态栏项。
+- 监听 `RepoManager` 变更并更新上下文键（`gitRebased.hasConflicts`、`gitRebased.hasOperation`）、树视图、状态栏以及已打开的冲突对话框。
+- **自动弹出**：存在未解决冲突的仓库在启用 `gitRebased.autoOpenConflicts` 时会自动打开冲突对话框，除非用户已关闭该确切冲突签名。用户关闭对话框后，扩展自身的操作（`action`/`config`）造成状态变化时会同步更新已关闭签名，因此从树视图或合并窗口解决文件不会让已关闭的对话框重新弹出；外部冲突会产生新签名并再次弹出。关闭自动弹出时，每个签名只显示一次带“解决冲突”操作的信息通知。
+- **合并窗口流程**：点击**应用更改**后面板关闭，控制器打开下一个未解决文件；若已没有未解决文件则重新打开冲突对话框。点击**保存并关闭**后打开冲突对话框以展示剩余文件/进度。**接受并完成**成功时会关闭对话框和合并窗口；若继续的变基产生新冲突，则保持对话框打开并显示警告。
+- **与剪贴板比较**把剪贴板和当前结果行写入临时文件，并在合并窗口旁打开 VS Code 内置差异编辑器。
+- 配置变更会更新运行时语言（`vscode.env.language` + `gitRebased.language`），并向所有 Webview 推送 `locale` 消息而无需重载；面板标题、树视图、Git 侧边栏与状态栏也会同步更新。
+- `extension.ts` 注册的命令委托给控制器方法；树节点命令接收 `ConflictTreeNode` 参数。
+
+### 4.4 面板
+
+`ConflictsPanels` 与 `MergePanels` 创建带 `retainContextWhenHidden` 的 Webview 面板，使用通过 `asWebviewUri` 引用构建产物并带 nonce 的 CSP HTML 外壳。每个面板管理器把 Webview 消息转换为控制器/管理器操作与本地化通知。`MergePanels` 还处理 `blame` 请求并返回 `blameResult` 消息。
+
+### 4.5 Git 侧边栏（`GitViewProvider` 与控制器）
+
+- `GitViewProvider` 为 `gitRebased.gitView` 实现 `WebviewViewProvider`（CSP HTML 外壳、`retainContextWhenHidden`）。该视图通过 `contributes.views.gitRebased` 贡献，因此完整提交工具窗口位于扩展自己的 **Git Rebased** 活动栏容器中，与冲突和远程仓库视图并列；原生快捷按钮则单独贡献到 VS Code 内置源代码管理视图与主界面。收到 `ready` 后发送带语言与 `buildGitViewState()` 结果的 `init`；快照变化推送 `update`，语言变化推送 `locale`；在 Webview 就绪前 `GitViewProvider.update()` 为空操作。`focusComposer()` 发送 `{ type: 'focusComposer' }`（未就绪时先挂起，并在 `init` 之后立即发送），使原生“提交”快捷操作直接聚焦提交消息框。
+- **原生快捷操作**：`gitRebased.quick.fetch`、`quick.pull`、`quick.push` 与 `quick.commit` 在 `extension.ts` 中注册并贡献到 `scm/title`（`navigation@10`–`13`）、`scm/repository` 与 `editor/title`（`navigation@10`–`13`），显示条件为 `scmProvider == git` / `gitRebased.hasRepos` 以及 `gitRebased.showScmActions` / `showEditorActions` 配置上下文键。`AppController.runQuickRemote()` 解析目标仓库（来自 SCM 菜单的显式 `root`/`rootUri`/`repository.rootUri` 参数，需要时通过 `fs.realpath` 解析，否则使用 `activeGitViewSnapshot()`），用 `quickBusy` 字段（同步到 `gitRebased.quickBusy` 上下文键）防止快捷操作并发，调用 `gitViewFetch` / `gitViewPull` / `gitViewPush`，并通过 VS Code 通知报告结果（`error` → 错误消息，`warning` → 警告消息，`successMessage` → 信息消息）。`commandQuickCommit()` 固定并聚焦该仓库的视图（`gitRebased.gitView.focus`，失败回退到 `workbench.view.extension.gitRebased`），并调用 `gitViewProvider.focusComposer()`。
+- **状态栏快捷按钮**：分支组件旁有四个 `StatusBarItem`（`$(repo-fetch)`、`$(repo-pull)`、`$(repo-push)`、`$(git-commit)`，右对齐优先级 91–94；没有仓库或 `gitRebased.showStatusBarActions` 为 `false` 时隐藏），调用相同的快捷命令；快捷远程操作执行期间其图标显示 `$(sync~spin)`。
+- `AppController.buildGitViewState()` 返回排序后的仓库列表、当前仓库（多仓库工作区可通过 `selectGitViewRepo()` 固定）以及 `gitRebased.pullStrategy`。当前仓库包含分支/跟踪信息、当前操作（`OperationInfo`）、带 `absolutePath`/`name`/`directory`/`status`/`staged`/`hasUnstaged` 的 `files`、`conflictCount`、`hasRemotes`、`lastCommit` 以及最近提交消息（按仓库保存在 `workspaceState` 的 `gitRebased.recentMessages.v1` 中，最新在前，并用最近一次提交消息作为初始项）。
+- 请求/响应协议：操作携带客户端生成的 `requestId`，并收到包含 `{ ok, canceled?, error?, warning?, successMessage?, clearDraft?, state }` 的 `operationResult`。获取、拉取、推送、继续以及提交（含提交并推送）通过 `controller.gitViewFetch`、`gitViewPull`、`gitViewPush`、`gitViewContinue` 与 `gitViewCommit` 执行；控制器负责本地化 `OperationError` 错误码与 Git 失败信息。拉取后若产生冲突，控制器会在刷新后返回本地化的 `pullConflicts` 错误，使 Webview 同时显示新状态（冲突横幅/文件）与提示。`gitViewCommit` 不改动地传递所选路径给 `commitChanges`（它会重新读取工作区，因此上次刷新后的修改也会被包含），并在成功后把消息记录到历史。操作进行中（`forceAll`）会提交所有可提交文件。
+- 非 RPC 消息：`refresh`、`selectRepo`、`rollback`（通过 `vscode.window.showWarningMessage` 模态确认，然后执行 `rollbackPaths` 并刷新）、`abortOperation`（委托给已有的确认中止流程）、`continueOperation`、`showDiff`（把 `HEAD:<path>` 与工作区文件写入临时文件，以预览模式打开 `vscode.diff`）、`openFile`、`resolveFile`（打开合并修订窗口）、`resolveConflicts`（打开冲突对话框）与 `manageRemotes`（打开 Git 远程仓库对话框）。
+- 除 `.git` 目录监听外，新增的 `**/*` 文件监听会以 400ms 防抖调用 `manager.refresh('watch')`（忽略 `.git` 路径）；活动编辑器变化和配置变化也会刷新组件与提供器。右对齐的状态栏项（`gitRebased.openGitView`，优先级 90）显示 `$(git-branch) <分支>` 及待推送/待拉取数量，没有仓库时隐藏。
+
+### 4.6 案例：为内置 Git 扩展附加快捷操作
+
+扩展将完整的提交工具窗口保留在自己的侧边栏（`contributes.views.gitRebased`）中，而一键获取 / 拉取 / 推送 / 提交操作完全通过贡献点与命令附加到 VS Code 内置 Git 界面（`vscode.git`）上——不修改内置扩展、也不依赖其 API。这是后续“向已有插件追加功能”的参考模式。
+
+**内置 Git 扩展的贡献内容。** `vscode.git` 注册 id 为 `git` 的 SCM 提供者并填充 `scm/title`：`git.commit` 与 `git.refresh` 位于内联的 `navigation` 组，而拉取 / 推送 / 获取位于 `1_header` 溢出组。当前活动的提供者通过上下文键 `scmProvider` 暴露给所有扩展（`scmProvider == git`）。
+
+**我们的追加内容（最小清单示例）。**
+
+```json
+{
+  "commands": [
+    {
+      "command": "gitRebased.quick.pull",
+      "title": "%command.quick.pull%",
+      "category": "Git Rebased",
+      "icon": "$(repo-pull)",
+      "enablement": "gitRebased.hasRepos && !gitRebased.quickBusy"
+    }
+  ],
+  "menus": {
+    "scm/title": [
+      {
+        "command": "gitRebased.quick.pull",
+        "when": "scmProvider == git && gitRebased.hasRepos && config.gitRebased.showScmActions",
+        "group": "navigation@11"
+      }
+    ],
+    "scm/repository": [
+      {
+        "command": "gitRebased.quick.pull",
+        "when": "scmProvider == git && gitRebased.hasRepos",
+        "group": "1_gitRebased@2"
+      }
+    ],
+    "editor/title": [
+      {
+        "command": "gitRebased.quick.pull",
+        "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
+        "group": "navigation@11"
+      }
+    ]
+  }
+}
+```
+
+获取、推送与提交以相同方式贡献，分别使用 `navigation@10`、`@12`、`@13` 与分组 `1_gitRebased@1`、`@3`、`@4`。`navigation@N` 会以内联图标形式显示在内置按钮之后；其他分组进入溢出菜单 `...`。`when` 条件使用内置的 `scmProvider` 上下文键，以及由 `AppController.updateContextKeys` 设置的 `gitRebased.hasRepos`、`gitRebased.quickBusy` 和由配置派生的 `config.gitRebased.showScmActions` / `showEditorActions`。
+
+**宿主侧实现。**
+
+- `extension.ts` 注册四个命令，并转发可选参数（来自 `scm/repository` 的内置仓库对象）。
+- `AppController.runQuickRemote(kind, arg)` 从 `arg` 解析仓库根路径（`string`、`{ root }`、`{ rootUri: { fsPath } }` 或 `{ repository: { rootUri: { fsPath } } }`，通过 `fs.realpath` 规范化，失败时回退到 `activeGitViewSnapshot()`）；用 `quickBusy` 拒绝并发调用并同步到 `gitRebased.quickBusy` 上下文键；调用与 Webview 相同的 `gitViewFetch` / `gitViewPull` / `gitViewPush`（包含进度通知与刷新）；把 `error` / `warning` / `successMessage` 作为 VS Code 消息提示；在 `finally` 中清除忙碌状态。
+- `commandQuickCommit(arg)` 解析并通过 `selectGitViewRepo` 固定仓库，聚焦视图（`gitRebased.gitView.focus`，失败回退 `workbench.view.extension.gitRebased`）并调用 `GitViewProvider.focusComposer()`；后者在 Webview 未就绪时挂起 `{ type: 'focusComposer' }`（就绪后紧跟在 `init` 之后发送），否则立即发送。
+- 状态栏按钮是构造函数中创建的四个 `StatusBarItem`（右对齐优先级 91–94，命令 `gitRebased.quick.*`）；`updateGitWidget()` 根据设置显示 / 隐藏，并把正在执行的操作图标切换为 `$(sync~spin)`。
+
+**再附加一个快捷操作的步骤清单：**
+
+1. 实现或复用核心操作，并在控制器暴露返回 `GitOperationOutcome` 的方法。
+2. 在 `package.json` 与 NLS 中声明命令、图标以及 `enablement: "gitRebased.hasRepos && !gitRebased.quickBusy"`。
+3. 在 `scm/title`（`navigation@N`）、`scm/repository`（`1_gitRebased@N`）以及可选的 `editor/title`（`navigation@N`）中添加带相同 `when` 表达式的菜单项。
+4. 在 `extension.ts` 注册命令并在 `AppController` 中实现处理函数（复用 `runQuickRemote` 的防并发与结果通知）。
+5. 如需状态栏按钮，在构造函数中创建 `StatusBarItem`，随控制器一起释放，并在 `updateGitWidget()` 中更新文本 / 提示 / 可见性。
+6. 在 `test/integration/suite.cjs` 中补充清单条目与命令往返测试。
+
+### 4.7 远程仓库面板、树视图与控制器
+
+- `RepoManager.buildRemotesState()` 为对话框与树视图返回排序后的仓库与远程仓库（`origin` 最前）。远程仓库操作总是通过 `git` 修改后调用 `refresh('action')`：`addRemote(root, name, url, fetch)` 执行 `remote add` 并按需 `fetch`；`editRemote` 在名称变化时 `rename`、URL 变化时 `set-url`（`set-url` 失败会回滚重命名），之后按需 `fetch`；`removeRemote` 与 `fetchRemote` 封装对应命令。可选获取失败不会撤销远程仓库修改：操作以 `{ warning }` 返回，对话框通过 `remotes.toast.savedFetchFailed` 提示。`checkRemoteUrl` 只执行 `ls-remote` 检查，不改动快照。
+- `RemotesPanel` 是承载 **Git 远程仓库**对话框的单例 Webview 面板（`retainContextWhenHidden`、CSP 外壳）。消息处理器把 `checkUrl`、`addRemote`、`updateRemote`、`removeRemote` 与 `fetchRemote` 转为控制器调用，并回复 `urlCheckResult` / `operationResult`（后者附带刷新后的 `RemotesState`）。`open(startAction?)` 会在 Webview 发送 `ready` 之前暂存待执行的 `startAction`，因此 *添加远程仓库...*、*编辑远程仓库...* 等命令可以直接打开对话框并显示“定义远程仓库”弹窗。`update()` 在快照变化时推送新状态；`updateLocale()` 更新面板标题并转发语言。
+- `RemotesTreeProvider` 为 `gitRebased.remotesView` 侧边栏视图提供数据：排序后的仓库节点（展开）→ 远程仓库节点（名称、URL 描述、工具提示中的推送 URL），或一个“未配置”提示节点（点击打开添加弹窗）。行内操作调用 *添加远程仓库*、*获取远程仓库*、*编辑远程仓库* 与 *移除远程仓库*；右键菜单还提供 *复制远程仓库 URL*。单击远程仓库会打开编辑对话框。
+- `AppController` 注册远程仓库命令：`gitRebased.remotes.manage`、`gitRebased.remotes.add`（树节点/根路径参数；命令面板在多仓库时弹出快速选择）以及隐藏的树命令 `remotes.tree.edit`、`remotes.tree.remove`（VS Code 原生模态确认）、`remotes.tree.fetch`（进度通知）与 `remotes.tree.copyUrl`。它还设置 `gitRebased.hasRepos` 上下文键（用于远程仓库欢迎视图），并在每次快照变化与语言切换时刷新远程仓库面板/树。git 目录监听包含 `config`、`refs`、`packed-refs` 与 `FETCH_HEAD`，因此终端中的远程仓库修改会自动同步。
+
+## 5. Webview（`src/webview/`）
+
+### 5.1 冲突对话框（`conflicts.ts`）
+
+- 状态：语言/翻译器、`ConflictsState`、本地视图选项（通过 `vscode.getState()` 持久化）、当前选择、可见行顺序。
+- 渲染窗口标题、操作摘要（分支名加粗的富文本模板）、操作栏（解决所有简单冲突、眼睛视图选项菜单）、表格（表头、可折叠的未解决/已解决分区、带悬停/选中接受/还原按钮与进度徽标的文件行）、空状态/完成状态以及底部按钮（关闭、接受并完成、手动解决）。
+- 行交互会发送 `acceptSide`、`revertResolution`、`resolveManually`、`openFile`；右键菜单通过共享的弹出层/菜单辅助函数构建。
+
+### 5.2 合并修订窗口（`merge.ts`）
+
+- 稳定的外壳：标题栏、工具栏、列标题（含显示详细信息）、三窗格网格与底部栏。`renderAll()` 只重建行单元格与动态按钮状态。
+- 布局：`.merge-work` 为三列网格（`1fr 1.25fr 1fr` → 左窗格、中间滚动区、右窗格）。中间滚动区内部是 flex 行：粘性左行号槽（按钮 + 左侧行号 + 结果行号）、可编辑结果列、粘性右行号槽（右侧行号 + 按钮）。这样水平滚动时行号槽固定，而所有行一起垂直滚动。
+- 滚动：中间滚动容器是主控；开启同步时其 `scroll` 事件把 `scrollTop`/`scrollLeft` 同步到两侧窗格，且两侧的滚轮事件会转发给它。关闭同步时两侧显示原生滚动条并停止转发。
+- 行：由 `doc.buildRows()` 按单元分组，并与 `doc.getVisibleEntries()` 的折叠占位行交错组成。每个可编辑结果行是一个块级 `contenteditable` 单元格，带有 `data-unit-index` / `data-line-index`；空行为 `contenteditable="false"`。
+- 编辑：
+  - 原生输入与输入法组合输入留在单元格内；`beforeinput`/`input`/`composition*` 处理器把 `cell.textContent` 同步到 `doc.setLineText`，并更新高亮与按钮而不重建 DOM。
+  - 跨多个单元格选区的原生输入会在 `beforeinput` 中拦截，改由 `doc.replaceRange` 处理。
+  - `Enter`、`Tab`、`Shift+Tab`、`Backspace`、`Delete`、复制、剪切与粘贴都被显式处理，通过 `doc` 操作与 `renderAll` 完成，并根据 `{unitIndex, lineIndex, col}` 恢复 DOM 选区。
+  - 撤销/重做快照由 `doc.serialize()` 与当前 DOM 选区组成。连续输入以 700ms 窗口合并；输入法开始与结构性/选择操作各自压入快照。恢复快照时会重新验证文档，并在光标目标被折叠时自动展开对应区间。
+- 按钮与高亮：`controlState`、`sideHighlightClass` 与 `resultHighlightClass` 根据块类型/选择/手动状态推导 CSS 类；同一组函数同时驱动初次渲染与输入后的增量更新。
+- 弹出层：显示详细信息、Blame 结果、设置菜单与右键菜单都使用共享定位辅助函数。右键菜单覆盖接受/使用左侧或右侧、忽略、还原、与剪贴板比较、Git Blame、折叠与同步滚动。
+- 二进制模式用选择卡片替换三窗格主体，同时保留标题与底部外壳。
+- 语言切换会使用新语言的翻译器重建外壳，并保留文档、历史、已展开区间、二进制选择、滚动位置与选区。
+
+### 5.3 Git 远程仓库对话框（`remotes.ts`）
+
+- 单一 `RemotesApp` 状态机：语言/翻译器、规范化后的 `RemotesState`、选择（仓库分组行或远程仓库）、可选嵌套 `modal`（`define`、`confirmRemove` 或 `fetch`）以及待恢复焦点目标。`render()` 根据状态重建标题、工具栏、表格、底部栏与模态遮罩；文本输入值在每次 `input` 事件中同步到弹窗状态，宿主驱动的重绘会捕获/恢复焦点（元素 id + 文本选区）。
+- 表格行由仓库与远程仓库构成：仓库按名称排序，远程仓库 `origin` 最前、其余按字母排序。多仓库工作区中每个仓库有加粗且可选的分组行，其远程仓库行缩进；单仓库直接显示远程仓库。选择状态决定工具栏**移除**/**编辑**按钮是否可用。键盘支持 `↑`/`↓` 移动、`Insert`（添加）、`Enter`/`F2`（编辑）、`Delete`（移除确认）与 `Esc`（取消弹窗，否则关闭对话框）。行右键菜单使用共享弹出层辅助函数构建。
+- **定义远程仓库**弹窗：
+  - 添加时若目标仓库没有 `origin` 则预填名称 `origin`，否则名称为空；预填了名称时初始焦点在 URL 字段，否则在名称字段。编辑时预填远程仓库名称与 URL。*获取远程仓库* 默认勾选（与 IntelliJ 的 `GitDefineRemoteDialog` 一致），标题下方显示仓库名称。
+  - 客户端校验覆盖空名称、无效 Git 引用名称、重复名称（排除正在编辑的远程仓库原名）以及为空或以 `-` 开头的 URL。编辑字段会清除该字段错误与顶部错误横幅；出错时聚焦对应输入框。
+  - 未做任何修改的编辑直接关闭，不发送任何 RPC（IntelliJ 的 `editRemote` 在名称与 URL 均未变化时会提前返回，不执行获取）。
+  - 否则点击**确定**进入 `checking` 阶段并发送 `checkUrl`；宿主执行 `git ls-remote` 期间输入框与确定按钮禁用，URL 输入框内显示加载动画。成功后进入 `saving` 并发送 `addRemote`/`updateRemote`。失败时在 URL 下方显示原始 Git 错误，`checkFailedUrl` 记住被拒绝的 URL，并提示*再次单击“确定”以仍然使用此 URL*；对同一 URL 再次确定会跳过检查直接提交。
+  - 与请求匹配的 `operationResult` 成功时关闭弹窗（选中保存后的远程仓库，显示成功 Toast 或获取失败警告），失败时显示本地化错误横幅并回到 `idle`。取消/Esc 可中止空闲或检查中的弹窗；过期请求 id 的迟到响应会被忽略。
+- **移除远程仓库**确认弹窗显示远程仓库名称与 URL，默认聚焦“取消”，`removeRemote` 进行期间禁用按钮，宿主错误显示在弹窗内。**获取远程仓库**（来自行右键菜单）会打开带加载动画的阻塞进度弹窗；失败后转为带“关闭”按钮的错误状态。Toast 使用共享 `showToast` 辅助函数。
+- 宿主 `startAction` 消息（`add` 带仓库根路径，`edit` 带仓库与远程仓库名称）会打开对应弹窗；`update` 与 `locale` 消息在保留选择、弹窗状态与输入焦点的情况下重绘。
+- `focusComposer` 在 `#gv-message` 可用时将焦点（以及位于文本末尾的光标）移入其中，供原生**提交**快捷按钮使用；当输入框因待处理操作被禁用或没有打开的仓库时为空操作。
+
+### 5.4 Git 侧边栏（`gitview.ts`）
+
+- 单一的 `GitViewApp`：语言/翻译器、`GitViewState`、按仓库保存的草稿（`message`、`amend`、`unchecked` 集合、`selectedPath`、折叠标记、修改上次提交备份），草稿通过 `vscode.getState()` 持久化，并在每次更新时根据当前仓库裁剪；另含待处理操作 `{ requestId, kind, repoRoot }`、请求计数与焦点恢复目标。
+- `render()` 重建视图并恢复之前聚焦元素的 id 与选区。自上而下的布局：标题（仓库下拉或名称、分支徽标、上游、待推送/待拉取徽标、加载动画）、冲突横幅、操作横幅（本地化摘要、无剩余冲突时的**继续**、**中止**）、快捷操作栏（获取 / 拉取 / 推送 / 远程）、更改区域（工具栏 + 树）与提交区（修改上次提交行、消息输入框、底部栏）。
+- 树渲染把 `conflicted` 文件放入**更改**中的**合并冲突**子分组（带解决链接），之后是已跟踪文件与**未跟踪的文件**。分组复选框根据草稿的未勾选集合推导选中/半选状态；操作进行中会锁定选择（所有可提交文件勾选且复选框禁用）。单击行选中文件，双击发送 `showDiff`，复选框切换是否包含，右键菜单使用共享弹出层辅助函数（`显示差异`、`打开文件`、`还原更改...`；冲突行为 `手动解决...`、`解决冲突...`）。
+- 仅当没有待处理请求、没有冲突、消息非空且（非修改上次提交时）至少勾选一个文件时提交按钮才可用；提示中会说明禁用原因。勾选**修改上次提交**会备份当前消息，若消息框为空则填入上一次提交消息；取消勾选时若消息仍等于上次提交消息则恢复备份。历史菜单会用 `recentMessages` 填充消息。
+- 提交时发送 `{ type, requestId, ... }` 并记录 `kind` 用于忙碌提示；与待处理 id 匹配的 `operationResult` 会清除待处理状态、按需清除该仓库草稿（`clearDraft`）、按优先级显示 Toast（取消 → 无提示，error → 错误，warning → 警告，success → 成功）并渲染返回状态。id 不匹配的迟到结果仍会更新状态，但不会清除待处理状态。底部齿轮打开设置菜单（拉取策略勾选项发送 `setPullStrategy` 并做乐观本地更新、管理远程仓库、刷新，以及在适用时解决冲突）；标题下拉发送 `selectRepo`。
+- 颜色与表面来自 `src/webview/styles/gitview.css`，基于 `base.css` 中的共享主题变量，兼容 VS Code 深色、浅色与高对比度主题。
+
+## 6. 国际化
+
+- `src/shared/i18n.ts` 保存完整的 `en` 与 `zh` 文案表（按英文键做类型约束）、`{placeholder}` 格式化函数以及 `.one/.other` 复数辅助函数，供宿主消息与 Webview 共用。
+- 宿主机根据 `vscode.env.language` 与 `gitRebased.language` 设置解析语言，然后向 Webview 发送 `locale` 与结构化状态（状态中不放预翻译字符串，因此运行时切换语言只需重绘）。Toast/通知消息由宿主先行翻译。
+- VS Code 清单字符串（命令、视图、配置、欢迎文本、显示名称、描述）通过 `package.nls.json` 与 `package.nls.zh-cn.json` 本地化。
+
+## 7. 测试策略
+
+1. **Vitest 单元测试** —— diff 辅助函数、合并引擎分类/决策、简单冲突字符合并、自动合并、文档编辑基础操作、折叠、序列化/恢复；文本元数据；Git 输出解析；真实临时 Git 仓库上的合并/变基/拣选/还原/二进制/修改-删除流程；远程仓库配置解析/排序、名称校验、URL 检查，以及基于本地裸仓库的添加/重命名/修改 URL/移除/获取；Porcelain v2 状态解析、工作区状态读取、选择性/修改上次提交、推送与上游设置、拉取策略、获取全部与还原（`test/operations.test.ts`）。
+2. **UI 冒烟测试**（`scripts/ui-smoke.mjs`，Git 视图用例位于 `test/ui/gitview-ui-tests.mjs`）—— 构建真实 Webview，在 Chrome 中通过 Playwright 与模拟的 VS Code API 加载，覆盖所有按钮、菜单、快捷键、编辑路径、语言切换与二进制模式，以及 Git 远程仓库对话框、定义远程仓库校验/URL 检查/重试流程、移除确认、获取弹窗、多仓库布局、键盘快捷键，以及 Git 侧边栏（标题/跟踪、快捷操作、待处理状态、操作结果与 Toast、选择性提交、提交并推送、修改上次提交的预填/恢复、历史、草稿、文件选择、工具栏、右键菜单、分组复选框/半选、折叠、冲突与操作横幅、设置菜单、仓库切换、空状态与运行时语言切换）。
+3. **扩展宿主集成测试**（`test/integration/`）—— 启动真实 VS Code 与冲突仓库，验证扩展激活、自动打开冲突对话框、命令执行、部分进度持久化、还原、暂存、完成合并/变基、中止、语言切换、二进制冲突，远程仓库流程（对话框 Webview 就绪、URL 检查、带获取的添加、重命名 + 修改 URL、通过侧边栏命令获取、移除与本地化对话框标题），针对本地裸仓库 origin 的 Git 侧边栏流程（Webview 就绪、状态构建、获取、拉取快进、选择性提交、修改上次提交、提交并推送、推送、拉取策略设置，以及拉取冲突的检测/阻止/中止），以及原生界面集成（`gitRebased` 侧边栏视图与 `scm/title`、`scm/repository`、`editor/title` 的清单贡献；`gitRebased.quick.fetch` / `push` / `pull` 往返；`gitRebased.quick.commit` 聚焦视图）。
+
+## 8. 向更多 JetBrains Git 功能扩展
+
+上述分层使后续的 JetBrains 风格功能易于实现：
+
+- 新的 Webview（例如日志/分支弹层、暂存管理器或多提交 Push 对话框）可以复用 `RepoManager`、共享协议模式（`requestId` + `operationResult`）、`common.ts` 与文案表；远程仓库对话框/树视图和 Git 侧边栏可作为后续 IDEA 风格工具窗口的模板；新的一键操作可沿用相同的命令 + `scm/title` / `editor/title` / `scm/repository` 菜单模式以及 `quickBusy` 防并发保护。
+- 新的合并能力（例如词级内联差异、三方合并设置）可放入 `mergeEngine.ts` / `mergeDocument.ts`，并自动同时进入宿主与 Webview 打包产物。
+- 冲突处理之外的 Git 操作应放入 `src/core/git.ts`，由 `RepoManager` 做薄封装并在控制器中注册命令。

@@ -1,0 +1,477 @@
+body {
+  --jb-bg: var(--vscode-editor-background, #1e1f22);
+  --jb-fg: var(--vscode-editor-foreground, #bcbec4);
+  --jb-fg-strong: var(--vscode-foreground, #dfe1e5);
+  --jb-muted: var(--vscode-descriptionForeground, #8c8f94);
+  --jb-border: color-mix(in srgb, var(--jb-fg) 24%, transparent);
+  --jb-border-strong: color-mix(in srgb, var(--jb-fg) 32%, transparent);
+  --jb-border-soft: color-mix(in srgb, var(--jb-fg) 14%, transparent);
+  --jb-hover: var(--vscode-list-hoverBackground, color-mix(in srgb, var(--jb-fg) 9%, transparent));
+  --jb-selected: var(--vscode-list-activeSelectionBackground, color-mix(in srgb, #3574f0 32%, var(--jb-bg)));
+  --jb-selected-fg: var(--vscode-list-activeSelectionForeground, var(--jb-fg-strong));
+  --jb-accent: #3574f0;
+  --jb-accent-hover: #2b63d0;
+  --jb-accent-soft: color-mix(in srgb, #3574f0 18%, transparent);
+  --jb-primary-bg: #3574f0;
+  --jb-primary-hover: #2b63d0;
+  --jb-primary-fg: #ffffff;
+  --jb-danger: #e55765;
+  --jb-success: #5fb865;
+  --jb-warning: #e5a13a;
+  --jb-link: var(--vscode-textLink-foreground, #548af7);
+  --jb-btn-bg: color-mix(in srgb, var(--jb-fg) 8%, var(--jb-bg));
+  --jb-btn-hover: color-mix(in srgb, var(--jb-fg) 15%, var(--jb-bg));
+  --jb-btn-fg: var(--jb-fg-strong);
+  --jb-popover-bg: color-mix(in srgb, var(--jb-fg) 5%, var(--jb-bg));
+  --jb-collapsed-bg: color-mix(in srgb, var(--jb-fg) 5%, transparent);
+  --jb-toggle-active: color-mix(in srgb, var(--jb-fg) 15%, transparent);
+
+  --jb-font: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+  --jb-code-font: var(--vscode-editor-font-family, "JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace);
+  --jb-code-font-size: 13px;
+  --row-h: 21px;
+  --code-pad-y: 8px;
+
+  --jb-hl-added: rgba(80, 190, 110, 0.2);
+  --jb-hl-modified: rgba(70, 140, 255, 0.2);
+  --jb-hl-conflict: rgba(240, 90, 100, 0.2);
+  --jb-hl-ignored: rgba(140, 140, 140, 0.15);
+  --jb-hl-manual: rgba(180, 120, 255, 0.16);
+  --jb-hl-resolved: rgba(70, 140, 255, 0.15);
+}
+
+body.vscode-light {
+  --jb-selected: var(--vscode-list-activeSelectionBackground, color-mix(in srgb, #3574f0 20%, var(--jb-bg)));
+  --jb-popover-bg: var(--vscode-menu-background, #ffffff);
+  --jb-hl-added: rgba(60, 170, 90, 0.22);
+  --jb-hl-modified: rgba(60, 120, 240, 0.15);
+  --jb-hl-conflict: rgba(235, 80, 80, 0.17);
+  --jb-hl-ignored: rgba(120, 120, 120, 0.12);
+  --jb-hl-manual: rgba(150, 90, 240, 0.12);
+  --jb-hl-resolved: rgba(60, 120, 240, 0.13);
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --jb-border: var(--vscode-contrastBorder, #6fc3df);
+  --jb-border-soft: var(--vscode-contrastBorder, #6fc3df);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--jb-bg);
+  color: var(--jb-fg-strong);
+  font-family: var(--jb-font);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  height: 100%;
+}
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--jb-bg);
+  overflow: hidden;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: -2px;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+/* Window title strip (JetBrains dialog / tool window title bar) */
+.window-title {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  background: var(--jb-bg);
+  color: var(--jb-fg-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  user-select: none;
+}
+
+.window-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn-secondary {
+  background: var(--jb-btn-bg);
+  color: var(--jb-btn-fg);
+  border-color: var(--jb-border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--jb-btn-hover);
+  border-color: var(--jb-border-strong);
+}
+
+.btn-primary {
+  background: var(--jb-primary-bg);
+  color: var(--jb-primary-fg);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--jb-primary-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+}
+
+.btn .icon-wrap {
+  width: 16px;
+  height: 16px;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: none;
+  padding: 3px 6px;
+  border-radius: 5px;
+  color: var(--jb-accent);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.link-btn:hover:not(:disabled) {
+  background: var(--jb-hover);
+}
+
+.link-btn:disabled {
+  color: var(--jb-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-fg);
+  cursor: pointer;
+  flex: none;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--jb-hover);
+  color: var(--jb-fg-strong);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.icon-btn.toggle-active {
+  background: var(--jb-toggle-active);
+  color: var(--jb-fg-strong);
+}
+
+/* Popovers and menus */
+.popover {
+  position: fixed;
+  z-index: 1000;
+  background: var(--jb-popover-bg);
+  color: var(--vscode-menu-foreground, var(--jb-fg-strong));
+  border: 1px solid var(--jb-border);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), 0 2px 8px rgba(0, 0, 0, 0.2);
+  padding: 4px;
+  animation: jb-pop-in 0.08s ease-out;
+  max-width: min(520px, calc(100vw - 16px));
+}
+
+@keyframes jb-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--jb-hover);
+}
+
+.menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.menu-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--jb-fg);
+}
+
+.menu-icon .icon-wrap,
+.menu-icon .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.menu-label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-shortcut {
+  color: var(--jb-muted);
+  font-size: 12px;
+  margin-left: 16px;
+}
+
+.menu-item.danger,
+.menu-item.danger .menu-icon {
+  color: var(--jb-danger);
+}
+
+.menu-separator {
+  height: 1px;
+  background: var(--jb-border-soft);
+  margin: 4px 6px;
+}
+
+/* Toasts */
+.toast-host {
+  position: fixed;
+  right: 20px;
+  bottom: 64px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: none;
+  max-width: min(540px, 82vw);
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--jb-popover-bg);
+  color: var(--jb-fg-strong);
+  border: 1px solid var(--jb-border);
+  border-left: 3px solid var(--jb-accent);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  font-size: 13px;
+  animation: jb-toast-in 0.16s ease-out;
+}
+
+@keyframes jb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast > .icon-wrap {
+  margin-top: 1px;
+}
+
+.toast-success {
+  border-left-color: var(--jb-success);
+}
+.toast-success > .icon-wrap {
+  color: var(--jb-success);
+}
+.toast-warning {
+  border-left-color: var(--jb-warning);
+}
+.toast-warning > .icon-wrap {
+  color: var(--jb-warning);
+}
+.toast-error {
+  border-left-color: var(--jb-danger);
+}
+.toast-error > .icon-wrap {
+  color: var(--jb-danger);
+}
+.toast-info {
+  border-left-color: var(--jb-accent);
+}
+.toast-info > .icon-wrap {
+  color: var(--jb-accent);
+}
+
+.toast-message {
+  flex: 1 1 auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toast-close {
+  background: none;
+  border: none;
+  color: var(--jb-muted);
+  cursor: pointer;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  flex: none;
+}
+
+.toast-close:hover {
+  background: var(--jb-hover);
+  color: var(--jb-fg-strong);
+}
+
+.toast-close .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.toast-leaving {
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.35));
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.55));
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
