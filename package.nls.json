@@ -43,11 +43,15 @@
   "command.quick.pull": "Pull",
   "command.quick.push": "Push",
   "command.quick.commit": "Commit...",
+  "command.projects.switch": "Switch Project...",
   "config.pullStrategy.description": "Strategy used by the Pull action in the Git view, quick action buttons and status bar.",
   "config.pullStrategy.merge": "Merge (git pull --no-rebase)",
   "config.pullStrategy.rebase": "Rebase (git pull --rebase)",
   "config.pullStrategy.ffOnly": "Fast-forward only (git pull --ff-only)",
   "config.showScmActions.description": "Show Git quick action buttons (Fetch, Pull, Push, Commit) in the title bar of the Source Control view.",
   "config.showEditorActions.description": "Show Git quick action buttons (Fetch, Pull, Push, Commit) in the editor title bar.",
-  "config.showStatusBarActions.description": "Show Git quick action buttons (Fetch, Pull, Push, Commit) next to the branch widget in the status bar."
+  "config.showStatusBarWidget.description": "Show the Git branch widget and conflict indicator in the status bar (off by default).",
+  "config.showStatusBarActions.description": "Show Git quick action buttons (Fetch, Pull, Push, Commit) next to the branch widget in the status bar (off by default).",
+  "config.showProjectSwitcher.description": "Show the project switcher button (recent projects and window actions) in the editor title bar.",
+  "command.projects.useTitleBar": "Use Project Switcher in Title Bar"
 }

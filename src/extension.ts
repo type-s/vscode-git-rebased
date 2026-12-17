@@ -54,6 +54,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<GitReb
   register('gitRebased.quick.pull', (arg) => app.commandQuickPull(arg));
   register('gitRebased.quick.push', (arg) => app.commandQuickPush(arg));
   register('gitRebased.quick.commit', (arg) => app.commandQuickCommit(arg));
+  register('gitRebased.projects.switch', () => app.commandProjectsSwitch());
+  register('gitRebased.projects.useTitleBar', () => app.commandProjectsUseTitleBar());
 
   await app.initialize();
   return { controller: app };

@@ -627,6 +627,97 @@ async function run() {
       'Git view ready after quick commit',
     );
     console.log('[integration] native quick actions ok');
+
+    // 15. Project switcher quick pick menu and status-bar defaults.
+    const props = contributes.configuration.properties;
+    assert.equal(props['gitRebased.showStatusBarWidget'].default, false);
+    assert.equal(props['gitRebased.showStatusBarActions'].default, false);
+    assert.equal(props['gitRebased.showProjectSwitcher'].default, true);
+    assert.ok(
+      !contributes.viewsContainers.activitybar.some((c) => c.id === 'gitRebasedProjects'),
+      'no extra activity-bar container for projects',
+    );
+    assert.equal(contributes.views.gitRebasedProjects, undefined);
+    for (const id of ['gitRebased.projects.switch', 'gitRebased.projects.useTitleBar']) {
+      assert.ok(contributes.commands.some((c) => c.command === id), `missing command ${id}`);
+    }
+    for (const removed of [
+      'gitRebased.projects.open',
+      'gitRebased.projects.openCurrent',
+      'gitRebased.projects.remove',
+      'gitRebased.projects.copyPath',
+      'gitRebased.projects.switchWindow',
+      'gitRebased.projects.newWindow',
+      'gitRebased.projects.openFolder',
+      'gitRebased.projects.openRecent',
+    ]) {
+      assert.equal(
+        contributes.commands.some((c) => c.command === removed),
+        false,
+        `unexpected command ${removed}`,
+      );
+    }
+    assert.ok(
+      contributes.menus['editor/title'].some(
+        (m) =>
+          m.command === 'gitRebased.projects.switch' &&
+          String(m.when).includes('showProjectSwitcher'),
+      ),
+      'project switcher should be in the editor title bar',
+    );
+    // The current workspace is recorded in both recent projects and open windows.
+    const repoUri = vscode.Uri.file(repo).toString();
+    const storedRecent = await controller.recentProjects.list();
+    assert.equal(storedRecent[0].uri, repoUri);
+    assert.equal(storedRecent[0].kind, 'folder');
+    assert.ok(storedRecent[0].lastOpened > 0);
+    let recent = await controller.listRecentProjects();
+    const repoRecent = recent.find((p) => p.uri === repoUri);
+    assert.ok(repoRecent);
+    assert.equal(repoRecent.kind, 'folder');
+    assert.equal(controller.currentProjectUri(), repoUri);
+    const openWindows = await controller.listOpenWindows();
+    const selfWindow = openWindows.find((w) => w.id === controller.openWindows.selfId);
+    assert.ok(selfWindow, 'current window should be registered as open');
+    assert.equal(selfWindow.uri, repoUri);
+    assert.equal(selfWindow.kind, 'folder');
+    assert.ok(selfWindow.name.length > 0);
+    assert.equal(openWindows[0].id, controller.openWindows.selfId);
+    // VS Code's own recently opened list (Welcome page Recent) feeds the history.
+    const recentProbe = mkTmp('git-rebased-recent-');
+    await vscode.commands.executeCommand('_workbench.addToRecentlyOpened', {
+      uri: vscode.Uri.file(recentProbe),
+      label: 'recent-probe',
+      type: 'folder',
+    });
+    recent = await controller.listRecentProjects();
+    const fromVSCodeRecent = recent.find(
+      (p) => p.uri === vscode.Uri.file(recentProbe).toString(),
+    );
+    assert.ok(fromVSCodeRecent, 'VS Code recent workspace should be listed');
+    assert.equal(fromVSCodeRecent.name, 'recent-probe');
+    assert.equal(fromVSCodeRecent.kind, 'folder');
+    await controller.recentProjects.remove(repoUri);
+    assert.equal(
+      (await controller.recentProjects.list()).some((p) => p.uri === repoUri),
+      false,
+    );
+    await controller.recordCurrentProject();
+    assert.equal((await controller.recentProjects.list())[0].uri, repoUri);
+    // Moving editor actions to the title bar makes the project button global.
+    const workbenchEditor = vscode.workspace.getConfiguration('workbench.editor');
+    const previousLocation = workbenchEditor.get('editorActionsLocation');
+    await vscode.commands.executeCommand('gitRebased.projects.useTitleBar');
+    assert.equal(
+      vscode.workspace.getConfiguration('workbench.editor').get('editorActionsLocation'),
+      'titleBar',
+    );
+    if (previousLocation !== undefined) {
+      await vscode.workspace
+        .getConfiguration('workbench.editor')
+        .update('editorActionsLocation', previousLocation, vscode.ConfigurationTarget.Global);
+    }
+    console.log('[integration] project switcher ok');
   } finally {
     for (const dir of extraDirs) {
       fs.rmSync(dir, { recursive: true, force: true });
