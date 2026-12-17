@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-把 JetBrains IDE 的 Git 使用体验搬到 VS Code 的扩展：包括冲突文件列表、三栏合并编辑器、远程仓库管理，以及带提交工具窗口的 Git 侧边栏。常用的获取、拉取、推送、提交按钮也直接加在 VS Code 内置的源代码管理视图、编辑器标题栏和状态栏上。
+把 JetBrains IDE 的 Git 使用体验搬到 VS Code 的扩展：包括冲突文件列表、三栏合并编辑器、远程仓库管理、带提交工具窗口的 Git 侧边栏，以及用于快速打开最近项目和切换已打开窗口的项目切换菜单。常用的获取、拉取、推送、提交按钮也直接加在 VS Code 内置的源代码管理视图和编辑器标题栏上（状态栏上默认关闭，可按需开启）。
 
 ![合并修订窗口](docs/images/merge-dark-zh.png)
 
@@ -60,7 +60,7 @@ JetBrains 与 IntelliJ IDEA 是 JetBrains s.r.o. 的商标。本项目与 JetBra
 | 源代码管理标题栏（更改标题旁） | `scm/title` | 内置 Git 为当前 SCM 提供者、打开了仓库、`showScmActions` 开启 | 获取、拉取、推送、提交 | `gitRebased.showScmActions: false` |
 | 源代码管理仓库右键菜单 | `scm/repository` | 内置 Git 提供者、打开了仓库 | 获取所有远程仓库、拉取、推送、提交... | — |
 | 编辑器标题栏 | `editor/title` | 打开了仓库、`showEditorActions` 开启 | 获取、拉取、推送、提交 | `gitRebased.showEditorActions: false` |
-| 状态栏分支组件旁 | `StatusBarItem` | 存在活动仓库、`showStatusBarActions` 开启 | 获取、拉取、推送、提交 | `gitRebased.showStatusBarActions: false` |
+| 状态栏分支组件旁 | `StatusBarItem` | 存在活动仓库、`showStatusBarActions` 开启 | 获取、拉取、推送、提交 | 默认关闭；需要时设置 `gitRebased.showStatusBarActions: true` |
 
 源代码管理中的按钮使用内置的 `scmProvider == git` 条件，切换到其他 SCM 提供者时会隐藏。编辑器标题栏和状态栏按钮通过扩展自身的 Git 逻辑工作。
 
@@ -68,13 +68,22 @@ JetBrains 与 IntelliJ IDEA 是 JetBrains s.r.o. 的商标。本项目与 JetBra
 
 - 在源代码管理标题栏点击获取、拉取或推送。命令执行期间显示 VS Code 进度通知，结束后弹出信息通知给出结果，失败时弹出错误通知。
 - 拉取产生冲突时会打开冲突对话框，错误通知会提示先解决冲突。解决后通过**接受并完成**或 Git 侧边栏的**继续**按钮结束操作。
-- 点击编辑器标题栏、源代码管理标题栏或状态栏中的提交按钮。Git 侧边栏会打开，光标定位到提交消息框末尾的现有草稿处。
-- 在状态栏点击快捷按钮时，被点击的图标会旋转，其他快捷按钮暂时禁用；操作完成后分支和待推送 / 待拉取数量自动更新。
+- 点击编辑器标题栏或源代码管理标题栏中的提交按钮（状态栏快捷按钮开启时也可点击状态栏按钮）。Git 侧边栏会打开，光标定位到提交消息框末尾的现有草稿处。
+- 开启状态栏快捷按钮后，点击时被点击的图标会旋转，其他快捷按钮暂时禁用；操作完成后分支和待推送 / 待拉取数量自动更新。
 - 多根工作区中，可以在源代码管理的“存储库”视图里右键某个仓库执行操作，只作用于该仓库。
 - 分离 HEAD、没有远程仓库或没有上游分支时会显示本地化错误提示，不会静默失败。
 - 四个命令（`gitRebased.quick.fetch`、`gitRebased.quick.pull`、`gitRebased.quick.push`、`gitRebased.quick.commit`）都在命令面板中，也可以绑定自定义快捷键。
 
 菜单贡献写法和实现细节见 [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md#46-案例为内置-git-扩展附加快捷操作)。
+
+### 项目切换菜单
+
+VS Code 没有向扩展开放标题栏左上角的自定义下拉菜单 API（该区域保留给内置菜单、前进后退和命令中心），所以项目切换做成了主窗口顶部的原生快速选择菜单。可以从编辑器标题栏的项目按钮打开（默认显示，可用 `gitRebased.showProjectSwitcher` 关闭），也可以从命令面板的**切换项目...**命令打开并自行绑定快捷键。不会新增任何侧边栏或活动栏图标。
+
+如果希望项目按钮直接位于窗口顶栏，可以启用 VS Code 自带的“将编辑器操作移到标题栏”：运行**视图：将编辑器操作移到标题栏**（设置 `"workbench.editor.editorActionsLocation": "titleBar"`），或执行 **Git Rebased: 将项目切换按钮移到标题栏** 命令。之后按钮会出现在顶栏右侧、与 VS Code 自身的编辑器操作并列；如果只想保留项目按钮，可设置 `gitRebased.showEditorActions: false`。
+
+- **已打开的窗口**（位于菜单最上方）：列出所有正在运行本扩展的 VS Code 窗口（同一 VS Code 安装下的各个配置档案共享），当前窗口会标记为“当前”。选择其他窗口会直接切换到该窗口。
+- **最近项目**：优先读取 VS Code 自身的最近打开列表（与 Welcome 页面的 Recent 部分一致），再补充本扩展记录的历史。历史副本同时保存在 `<User>/.git-rebased` 中，在同一 VS Code 安装下的各窗口与配置档案间共享；最多展示 10 条，并隐藏已在“已打开的窗口”中列出的项目。回车在新窗口打开；每行还有行内按钮，可在当前窗口打开或从列表中移除。
 
 ### 远程仓库
 
@@ -95,7 +104,7 @@ Git 远程仓库对话框提供“名称 / URL”两列表格和添加、移除�
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.5.0.vsix
+code --install-extension git-rebased-0.6.5.vsix
 ```
 
 从源码运行时，在 VS Code 中打开本目录并使用 **Run Extension (Demo Repo)** 启动配置。它会先构建扩展并打开 `.demo-repo`，其中包含硬冲突、简单冲突和二进制冲突示例。`pnpm run demo:repo` 可以重新生成该目录，`pnpm run watch` 启动监听构建。
@@ -113,7 +122,9 @@ code --install-extension git-rebased-0.5.0.vsix
 | `gitRebased.pullStrategy` | `merge` | 拉取策略：`merge`（`--no-rebase`）、`rebase`（`--rebase`）或 `ff-only`（`--ff-only`） |
 | `gitRebased.showScmActions` | `true` | 在源代码管理标题栏显示获取 / 拉取 / 推送 / 提交按钮 |
 | `gitRebased.showEditorActions` | `true` | 在编辑器标题栏显示获取 / 拉取 / 推送 / 提交按钮 |
-| `gitRebased.showStatusBarActions` | `true` | 在状态栏分支组件旁显示获取 / 拉取 / 推送 / 提交按钮 |
+| `gitRebased.showProjectSwitcher` | `true` | 在编辑器标题栏显示项目切换按钮（最近项目与窗口操作） |
+| `gitRebased.showStatusBarWidget` | `false` | 在状态栏显示分支组件与冲突计数 |
+| `gitRebased.showStatusBarActions` | `false` | 在状态栏分支组件旁显示获取 / 拉取 / 推送 / 提交按钮 |
 
 ## 命令
 
@@ -134,6 +145,8 @@ code --install-extension git-rebased-0.5.0.vsix
 | `Git Rebased: 管理远程仓库...` | 打开 Git 远程仓库对话框 |
 | `Git Rebased: 添加远程仓库...` | 打开 Git 远程仓库对话框并弹出定义远程仓库弹窗 |
 | `Git Rebased: 刷新远程仓库` | 刷新远程仓库视图和对话框 |
+| `Git Rebased: 切换项目...` | 打开项目切换快速选择菜单（最近项目与窗口操作），也可点击编辑器标题栏的项目按钮 |
+| `Git Rebased: 将项目切换按钮移到标题栏` | 将 `workbench.editor.editorActionsLocation` 设为 `titleBar`，让编辑器操作（包括项目按钮）显示在窗口顶栏 |
 
 树节点上的操作（采用某一侧、还原解决结果、打开文件、获取 / 编辑 / 移除远程仓库、复制远程仓库 URL）显示在树行和视图标题栏中。
 

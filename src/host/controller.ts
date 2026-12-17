@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { absolutePathFor, runGitBuffer } from '../core/git';
+import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
   OperationError,
   commitChanges,
@@ -39,6 +40,8 @@ import { ConflictsTreeProvider, type ConflictTreeNode } from './conflictsTree';
 import { getLocale, setting } from './locale';
 import { MergePanels } from './mergePanel';
 import { GitViewProvider } from './gitViewProvider';
+import { OpenWindowsRegistry, type OpenWindowInfo } from './openWindows';
+import { currentWorkspaceProject, RecentProjectsStore } from './recentProjectsStore';
 import { RemotesPanel } from './remotesPanel';
 import { RemotesTreeProvider, type RemotesTreeNode } from './remotesTree';
 import { RepoManager, type RefreshReason, type RepoSnapshot } from './repoManager';
@@ -102,6 +105,8 @@ export class AppController implements vscode.Disposable {
   readonly remotesPanel: RemotesPanel;
   readonly remotesTreeProvider: RemotesTreeProvider;
   readonly gitViewProvider: GitViewProvider;
+  readonly recentProjects: RecentProjectsStore;
+  readonly openWindows: OpenWindowsRegistry;
 
   private readonly treeView: vscode.TreeView<ConflictTreeNode>;
   private readonly remotesTreeView: vscode.TreeView<RemotesTreeNode>;
@@ -150,6 +155,8 @@ export class AppController implements vscode.Disposable {
       showCollapseAll: false,
     });
     this.gitViewProvider = new GitViewProvider(this, this.extensionUri);
+    this.recentProjects = new RecentProjectsStore(context);
+    this.openWindows = new OpenWindowsRegistry(context);
     this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     this.statusBar.command = 'gitRebased.showConflicts';
     this.gitWidgetBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
@@ -199,6 +206,8 @@ export class AppController implements vscode.Disposable {
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         void this.manager.refresh('folders');
+        void this.recordCurrentProject();
+        this.updateOpenWindowSelf();
       }),
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         this.gitViewProvider.update();
@@ -214,6 +223,7 @@ export class AppController implements vscode.Disposable {
         if (!state.focused) {
           return;
         }
+        this.openWindows.touch();
         if (this.focusTimer) {
           clearTimeout(this.focusTimer);
         }
@@ -240,6 +250,9 @@ export class AppController implements vscode.Disposable {
 
   async initialize(): Promise<void> {
     await this.manager.refresh('init');
+    await this.recordCurrentProject();
+    this.updateOpenWindowSelf();
+    this.openWindows.start();
   }
 
   dispose(): void {
@@ -259,6 +272,7 @@ export class AppController implements vscode.Disposable {
     this.conflictsPanels.closeAll();
     this.remotesPanel.dispose();
     this.gitViewProvider.dispose();
+    this.openWindows.dispose();
     this.manager.dispose();
     this.treeProvider.dispose();
     this.remotesTreeProvider.dispose();
@@ -309,6 +323,10 @@ export class AppController implements vscode.Disposable {
   }
 
   private updateStatusBar(): void {
+    if (!setting('showStatusBarWidget', false)) {
+      this.statusBar.hide();
+      return;
+    }
     const snapshots = this.manager.getSnapshots();
     const primary =
       snapshots.find((s) => s.unresolved.length > 0) ??
@@ -1359,25 +1377,29 @@ export class AppController implements vscode.Disposable {
       this.quickCommitBar.hide();
       return;
     }
-    let tracking = '';
-    if (!active.detached && active.upstream) {
-      if (active.ahead > 0) {
-        tracking += ` $(arrow-up)${active.ahead}`;
+    if (setting('showStatusBarWidget', false)) {
+      let tracking = '';
+      if (!active.detached && active.upstream) {
+        if (active.ahead > 0) {
+          tracking += ` $(arrow-up)${active.ahead}`;
+        }
+        if (active.behind > 0) {
+          tracking += ` $(arrow-down)${active.behind}`;
+        }
       }
-      if (active.behind > 0) {
-        tracking += ` $(arrow-down)${active.behind}`;
-      }
+      this.gitWidgetBar.text = `$(git-branch) ${active.branch}${tracking}`;
+      const trackingText = active.upstream ? ` → ${active.upstream}` : '';
+      this.gitWidgetBar.tooltip = this.t('host.gitview.widget.tooltip', {
+        branch: active.branch,
+        tracking: trackingText,
+        changes: active.files.length,
+      });
+      this.gitWidgetBar.show();
+    } else {
+      this.gitWidgetBar.hide();
     }
-    this.gitWidgetBar.text = `$(git-branch) ${active.branch}${tracking}`;
-    const trackingText = active.upstream ? ` → ${active.upstream}` : '';
-    this.gitWidgetBar.tooltip = this.t('host.gitview.widget.tooltip', {
-      branch: active.branch,
-      tracking: trackingText,
-      changes: active.files.length,
-    });
-    this.gitWidgetBar.show();
 
-    const showQuick = setting('showStatusBarActions', true);
+    const showQuick = setting('showStatusBarActions', false);
     const strategy = this.t(`gitview.strategy.${state.pullStrategy}` as MessageKey);
     const configure = (
       item: vscode.StatusBarItem,
@@ -1420,6 +1442,321 @@ export class AppController implements vscode.Disposable {
 
   async commandOpenGitView(): Promise<void> {
     await this.focusGitView();
+  }
+
+  // -------------------------------------------------------------------------
+  // Projects & windows (quick pick menu in the main window)
+  // -------------------------------------------------------------------------
+
+  async recordCurrentProject(): Promise<void> {
+    const entry = currentWorkspaceProject();
+    if (!entry) {
+      return;
+    }
+    try {
+      await this.recentProjects.record(entry);
+    } catch (error) {
+      console.warn('[git-rebased] failed to record recent project:', error);
+    }
+  }
+
+  async listRecentProjects(): Promise<RecentProject[]> {
+    const vscodeRecent = await this.readVSCodeRecentProjects();
+    const stored = await this.recentProjects.list();
+    if (vscodeRecent.length === 0) {
+      return stored;
+    }
+    const seen = new Set(vscodeRecent.map((item) => item.uri));
+    const merged = [...vscodeRecent, ...stored.filter((item) => !seen.has(item.uri))];
+    return merged.slice(0, RECENT_PROJECTS_LIMIT * 2);
+  }
+
+  private uriComponentToUriString(value: unknown): string | undefined {
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (!value || typeof value !== 'object') {
+      return undefined;
+    }
+    const record = value as Record<string, unknown>;
+    if (typeof record.scheme === 'string' && typeof record.path === 'string') {
+      try {
+        return vscode.Uri.from({
+          scheme: record.scheme,
+          authority: typeof record.authority === 'string' ? record.authority : '',
+          path: record.path,
+          query: typeof record.query === 'string' ? record.query : '',
+          fragment: typeof record.fragment === 'string' ? record.fragment : '',
+        }).toString();
+      } catch {
+        return undefined;
+      }
+    }
+    if (typeof record.external === 'string') {
+      return record.external;
+    }
+    return undefined;
+  }
+
+  private parseVSCodeRecentProjects(raw: unknown): RecentProject[] {
+    if (!raw || typeof raw !== 'object') {
+      return [];
+    }
+    const workspaces = (raw as { workspaces?: unknown }).workspaces;
+    if (!Array.isArray(workspaces)) {
+      return [];
+    }
+    const result: RecentProject[] = [];
+    const seen = new Set<string>();
+    for (const item of workspaces) {
+      if (!item || typeof item !== 'object') {
+        continue;
+      }
+      const entry = item as Record<string, unknown>;
+      const label = typeof entry.label === 'string' ? entry.label.trim() : '';
+      let uri: string | undefined;
+      let kind: RecentProject['kind'] = 'folder';
+      const workspace = entry.workspace;
+      if (workspace && typeof workspace === 'object') {
+        uri = this.uriComponentToUriString((workspace as Record<string, unknown>).configPath);
+        kind = 'workspace';
+      } else if (entry.folderUri) {
+        uri = this.uriComponentToUriString(entry.folderUri);
+      }
+      if (!uri || seen.has(uri)) {
+        continue;
+      }
+      seen.add(uri);
+      const parsed = vscode.Uri.parse(uri);
+      const fsPath = parsed.fsPath || parsed.path;
+      const base = path.basename(fsPath).replace(kind === 'workspace' ? /\.code-workspace$/i : /$^/, '');
+      result.push({ uri, name: label || base || uri, kind, lastOpened: 0 });
+    }
+    return result;
+  }
+
+  /** Read VS Code's own "Recently Opened" list (same data as the Welcome page). */
+  private async readVSCodeRecentProjects(): Promise<RecentProject[]> {
+    try {
+      const raw = await vscode.commands.executeCommand<unknown>('_workbench.getRecentlyOpened');
+      return this.parseVSCodeRecentProjects(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  currentProjectUri(): string | undefined {
+    return currentWorkspaceProject()?.uri;
+  }
+
+  private async openProject(project: RecentProject, forceNewWindow: boolean): Promise<void> {
+    const uri = vscode.Uri.parse(project.uri);
+    try {
+      await this.recentProjects.record({
+        uri: project.uri,
+        name: project.name,
+        kind: project.kind,
+      });
+    } catch (error) {
+      console.warn('[git-rebased] failed to update recent projects:', error);
+    }
+    try {
+      const options = forceNewWindow ? { forceNewWindow: true } : { forceReuseWindow: true };
+      await vscode.commands.executeCommand('vscode.openFolder', uri, options);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(message);
+    }
+  }
+
+  private async removeRecentProject(uri: string): Promise<void> {
+    try {
+      await this.recentProjects.remove(uri);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(message);
+    }
+  }
+
+  async commandProjectsUseTitleBar(): Promise<void> {
+    const config = vscode.workspace.getConfiguration('workbench.editor');
+    if (config.get<string>('editorActionsLocation') !== 'titleBar') {
+      await config.update('editorActionsLocation', 'titleBar', vscode.ConfigurationTarget.Global);
+    }
+    void vscode.window.showInformationMessage(this.t('host.projects.titleBar.enabled'));
+  }
+
+  async listOpenWindows(): Promise<OpenWindowInfo[]> {
+    return this.openWindows.list();
+  }
+
+  private updateOpenWindowSelf(): void {
+    const project = currentWorkspaceProject();
+    const name = project?.name || vscode.workspace.name || '';
+    this.openWindows.updateWorkspace({ name, uri: project?.uri, kind: project?.kind });
+  }
+
+  private async focusOpenWindow(info: OpenWindowInfo): Promise<void> {
+    if (info.id === this.openWindows.selfId) {
+      return;
+    }
+    if (info.uri) {
+      const uri = vscode.Uri.parse(info.uri);
+      const name = info.name || uri.fsPath || uri.path || info.uri;
+      // Opening a folder/workspace that is already open makes VS Code focus the
+      // existing window instead of creating a duplicate one.
+      await this.openProject(
+        { uri: info.uri, name, kind: info.kind ?? 'folder', lastOpened: 0 },
+        true,
+      );
+      return;
+    }
+    await vscode.commands.executeCommand('workbench.action.switchWindow');
+  }
+
+  async commandProjectsSwitch(): Promise<void> {
+    interface ProjectPickItem extends vscode.QuickPickItem {
+      project?: RecentProject;
+      window?: OpenWindowInfo;
+    }
+    const openCurrentButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('window'),
+      tooltip: this.t('host.projects.action.openCurrent'),
+    };
+    const removeButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('close'),
+      tooltip: this.t('host.projects.action.remove'),
+    };
+    const openWindows = await this.listOpenWindows();
+    const openUris = new Set(
+      openWindows
+        .map((item) => item.uri)
+        .filter((uri): uri is string => typeof uri === 'string' && uri.length > 0),
+    );
+    const projects = (await this.listRecentProjects())
+      .filter((item) => !openUris.has(item.uri))
+      .slice(0, RECENT_PROJECTS_LIMIT);
+    const currentUri = this.currentProjectUri();
+    const items: ProjectPickItem[] = [];
+
+    if (openWindows.length > 0) {
+      items.push({
+        label: this.t('host.projects.pick.openWindowSection'),
+        kind: vscode.QuickPickItemKind.Separator,
+      });
+      for (const info of openWindows) {
+        const current = info.id === this.openWindows.selfId;
+        const uri = info.uri ? vscode.Uri.parse(info.uri) : undefined;
+        const target = uri ? uri.fsPath || uri.path || info.uri || '' : '';
+        const label = info.name || this.t('host.projects.emptyWindow');
+        items.push({
+          label,
+          description: [current ? this.t('host.projects.current') : '', target ? path.dirname(target) : '']
+            .filter(Boolean)
+            .join(' · '),
+          ...(target ? { detail: target } : {}),
+          iconPath: new vscode.ThemeIcon(
+            current
+              ? 'folder-active'
+              : info.kind === 'workspace'
+                ? 'window'
+                : info.kind === 'folder'
+                  ? 'folder'
+                  : 'window',
+          ),
+          window: info,
+        });
+      }
+    }
+
+    if (projects.length > 0) {
+      items.push({
+        label: this.t('host.projects.pick.recentSection'),
+        kind: vscode.QuickPickItemKind.Separator,
+      });
+      for (const project of projects) {
+        const uri = vscode.Uri.parse(project.uri);
+        const target = uri.fsPath || uri.path || project.uri;
+        const current = project.uri === currentUri;
+        items.push({
+          label: project.name,
+          description: [current ? this.t('host.projects.current') : '', path.dirname(target)]
+            .filter(Boolean)
+            .join(' · '),
+          detail: target,
+          iconPath: new vscode.ThemeIcon(
+            current ? 'folder-active' : project.kind === 'workspace' ? 'window' : 'folder',
+          ),
+          buttons: [openCurrentButton, removeButton],
+          project,
+        });
+      }
+    }
+
+    if (items.length === 0) {
+      items.push({
+        label: this.t('host.projects.emptyRecent'),
+        iconPath: new vscode.ThemeIcon('info'),
+      });
+    }
+
+    const quickPick = vscode.window.createQuickPick<ProjectPickItem>();
+    quickPick.placeholder = this.t('host.projects.pick.placeholder');
+    quickPick.matchOnDescription = true;
+    quickPick.matchOnDetail = true;
+    quickPick.items = items;
+    const choice = await new Promise<{
+      window?: OpenWindowInfo;
+      project?: RecentProject;
+      forceNewWindow?: boolean;
+      remove?: RecentProject;
+    }>((resolve) => {
+      let settled = false;
+      const settle = (value: {
+        window?: OpenWindowInfo;
+        project?: RecentProject;
+        forceNewWindow?: boolean;
+        remove?: RecentProject;
+      }) => {
+        if (!settled) {
+          settled = true;
+          resolve(value);
+        }
+      };
+      quickPick.onDidAccept(() => {
+        const selected = quickPick.selectedItems[0];
+        if (selected?.window) {
+          settle({ window: selected.window });
+        } else if (selected?.project) {
+          settle({ project: selected.project, forceNewWindow: true });
+        } else {
+          settle({});
+        }
+        quickPick.hide();
+      });
+      quickPick.onDidTriggerItemButton((event) => {
+        const project = event.item.project;
+        if (!project) {
+          return;
+        }
+        if (event.button === openCurrentButton) {
+          settle({ project, forceNewWindow: false });
+        } else if (event.button === removeButton) {
+          settle({ remove: project });
+        }
+        quickPick.hide();
+      });
+      quickPick.onDidHide(() => settle({}));
+      quickPick.show();
+    });
+    quickPick.dispose();
+    if (choice.window) {
+      await this.focusOpenWindow(choice.window);
+    } else if (choice.remove) {
+      await this.removeRecentProject(choice.remove.uri);
+    } else if (choice.project) {
+      await this.openProject(choice.project, choice.forceNewWindow !== false);
+    }
   }
 
   private extractQuickRoot(arg: unknown): string | undefined {

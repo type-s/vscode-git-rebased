@@ -43,11 +43,15 @@
   "command.quick.pull": "拉取",
   "command.quick.push": "推送",
   "command.quick.commit": "提交...",
+  "command.projects.switch": "切换项目...",
   "config.pullStrategy.description": "Git 视图、快捷操作按钮与状态栏中“拉取”操作使用的策略。",
   "config.pullStrategy.merge": "合并（git pull --no-rebase）",
   "config.pullStrategy.rebase": "变基（git pull --rebase）",
   "config.pullStrategy.ffOnly": "仅快进（git pull --ff-only）",
   "config.showScmActions.description": "在“源代码管理”视图标题栏中显示 Git 快捷操作按钮（获取、拉取、推送、提交）。",
   "config.showEditorActions.description": "在编辑器标题栏中显示 Git 快捷操作按钮（获取、拉取、推送、提交）。",
-  "config.showStatusBarActions.description": "在状态栏分支组件旁显示 Git 快捷操作按钮（获取、拉取、推送、提交）。"
+  "config.showStatusBarWidget.description": "在状态栏显示 Git 分支组件与冲突计数（默认关闭）。",
+  "config.showStatusBarActions.description": "在状态栏分支组件旁显示 Git 快捷操作按钮（获取、拉取、推送、提交，默认关闭）。",
+  "config.showProjectSwitcher.description": "在编辑器标题栏显示项目切换按钮（最近项目与窗口操作）。",
+  "command.projects.useTitleBar": "将项目切换按钮移到标题栏"
 }

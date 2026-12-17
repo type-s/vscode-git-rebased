@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.5.0",
+  "version": "0.6.5",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -192,6 +192,18 @@
         "category": "Git Rebased",
         "icon": "$(git-commit)",
         "enablement": "gitRebased.hasRepos"
+      },
+      {
+        "command": "gitRebased.projects.switch",
+        "title": "%command.projects.switch%",
+        "category": "Git Rebased",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "gitRebased.projects.useTitleBar",
+        "title": "%command.projects.useTitleBar%",
+        "category": "Git Rebased",
+        "icon": "$(layout)"
       }
     ],
     "configuration": {
@@ -262,9 +274,19 @@
           "default": true,
           "description": "%config.showEditorActions.description%"
         },
-        "gitRebased.showStatusBarActions": {
+        "gitRebased.showProjectSwitcher": {
           "type": "boolean",
           "default": true,
+          "description": "%config.showProjectSwitcher.description%"
+        },
+        "gitRebased.showStatusBarWidget": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.showStatusBarWidget.description%"
+        },
+        "gitRebased.showStatusBarActions": {
+          "type": "boolean",
+          "default": false,
           "description": "%config.showStatusBarActions.description%"
         }
       }
@@ -458,6 +480,11 @@
           "command": "gitRebased.quick.commit",
           "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",
           "group": "navigation@13"
+        },
+        {
+          "command": "gitRebased.projects.switch",
+          "when": "config.gitRebased.showProjectSwitcher",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [

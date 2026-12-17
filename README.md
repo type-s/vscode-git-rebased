@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A VS Code extension that brings the JetBrains IDE Git workflow to Visual Studio Code. It adds a conflict list, a three-pane merge editor, a remote manager, and a Git sidebar with a commit tool window. Quick Fetch / Pull / Push / Commit buttons are also placed directly on VS Code's built-in Source Control view, editor title bar and status bar.
+A VS Code extension that brings the JetBrains IDE Git workflow to Visual Studio Code. It adds a conflict list, a three-pane merge editor, a remote manager, a Git sidebar with a commit tool window, and a project switcher menu for recent projects and open-window switching. Quick Fetch / Pull / Push / Commit buttons are also placed directly on VS Code's built-in Source Control view and editor title bar (and optionally on the status bar, off by default).
 
 ![Merge Revisions window](docs/images/merge-dark-en.png)
 
@@ -60,7 +60,7 @@ The same Fetch / Pull / Push / Commit actions are appended to VS Code's built-in
 | Source Control title bar (Changes header) | `scm/title` | built-in Git is the active SCM provider, a repository is open, `showScmActions` is on | Fetch, Pull, Push, Commit | `gitRebased.showScmActions: false` |
 | Source Control repository context menu | `scm/repository` | built-in Git provider, repository open | Fetch All Remotes, Pull, Push, Commit... | — |
 | Editor title bar | `editor/title` | repository open, `showEditorActions` is on | Fetch, Pull, Push, Commit | `gitRebased.showEditorActions: false` |
-| Status bar next to the branch widget | `StatusBarItem`s | active repository, `showStatusBarActions` is on | Fetch, Pull, Push, Commit | `gitRebased.showStatusBarActions: false` |
+| Status bar next to the branch widget | `StatusBarItem`s | active repository, `showStatusBarActions` is on | Fetch, Pull, Push, Commit | Off by default; `gitRebased.showStatusBarActions: true` to show |
 
 The Source Control entries use the built-in `scmProvider == git` condition, so they disappear with other SCM providers. The editor and status-bar buttons work through the extension's own Git layer.
 
@@ -68,13 +68,22 @@ A few examples:
 
 - Click Fetch, Pull or Push in the Source Control title bar. A progress notification appears while the command runs, then an information notification with the result, or an error notification if it failed.
 - If Pull produces conflicts, the Conflicts dialog opens and the error notification tells you to resolve them. After resolving, finish from **Accept and Finish** or the **Continue** button in the Git sidebar.
-- Click the commit icon in the editor title bar, Source Control title bar or status bar. The Git sidebar opens and the commit message box gets focus at the end of the current draft.
-- In the status bar, the clicked icon becomes a spinner while it runs, the other quick buttons are disabled, and the branch widget updates when the operation ends.
+- Click the commit icon in the editor title bar or Source Control title bar (or in the status bar when it is enabled). The Git sidebar opens and the commit message box gets focus at the end of the current draft.
+- When status-bar quick buttons are enabled, the clicked icon becomes a spinner while it runs, the other quick buttons are disabled, and the branch widget updates when the operation ends.
 - In a multi-root workspace, right-click a repository in the Source Control Repositories view to run an action on that repository.
 - Detached HEAD, missing remotes or missing upstream branches show a localized error instead of failing silently.
 - All four commands (`gitRebased.quick.fetch`, `gitRebased.quick.pull`, `gitRebased.quick.push`, `gitRebased.quick.commit`) can be found in the command palette and bound to custom shortcuts.
 
 The attached contributions and implementation notes are written up in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#46-case-study-attaching-quick-actions-to-the-built-in-git-extension).
+
+### Project switcher menu
+
+VS Code does not expose a stable extension API for adding a custom dropdown to the top-left of the window title bar (that area is reserved for built-in menus, navigation and the command center), so the switcher is a native quick pick menu at the top of the main window. Open it from the project button in the editor title bar (shown by default; turn off with `gitRebased.showProjectSwitcher`) or from the **Switch Project...** command in the command palette, which you can bind to your own shortcut. There is no extra sidebar or activity-bar entry.
+
+To get the project button into the window title bar itself, VS Code can move editor actions to the title bar: run **View: Move Editor Actions to Title Bar** (`"workbench.editor.editorActionsLocation": "titleBar"`) or the **Git Rebased: Use Project Switcher in Title Bar** command. The button then appears in the title bar on the right next to VS Code's own editor actions; set `gitRebased.showEditorActions: false` if you only want the project button there.
+
+- **Open Windows** (at the top of the menu) lists every currently open VS Code window where the extension is active (across all profiles of this VS Code installation), with the current window marked. Selecting another window focuses it.
+- **Recent Projects** uses VS Code's own Recently Opened list (the same data as the Welcome page's Recent section), followed by projects recorded by the extension. History also keeps a copy in `<User>/.git-rebased`, shared across windows and profiles, shows at most 10 entries and hides projects that are already in the Open Windows list. Pressing Enter opens the project in a new window; each row also has inline buttons to open it in the current window and to remove it.
 
 ### Remotes
 
@@ -95,7 +104,7 @@ From the VS Code Marketplace, search for **Git Rebased** (publisher `thinkdream`
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.5.0.vsix
+code --install-extension git-rebased-0.6.5.vsix
 ```
 
 To run from source, open this folder in VS Code and use the **Run Extension (Demo Repo)** launch configuration. It builds the extension and opens `.demo-repo`, which contains sample hard, simple and binary conflicts. `pnpm run demo:repo` recreates that folder. `pnpm run watch` starts a watch build.
@@ -113,7 +122,9 @@ To run from source, open this folder in VS Code and use the **Run Extension (Dem
 | `gitRebased.pullStrategy` | `merge` | Pull strategy: `merge` (`--no-rebase`), `rebase` (`--rebase`) or `ff-only` (`--ff-only`) |
 | `gitRebased.showScmActions` | `true` | Show Fetch / Pull / Push / Commit in the Source Control title bar |
 | `gitRebased.showEditorActions` | `true` | Show Fetch / Pull / Push / Commit in the editor title bar |
-| `gitRebased.showStatusBarActions` | `true` | Show Fetch / Pull / Push / Commit next to the status-bar branch widget |
+| `gitRebased.showProjectSwitcher` | `true` | Show the project switcher button (recent projects and window actions) in the editor title bar |
+| `gitRebased.showStatusBarWidget` | `false` | Show the branch widget and conflict indicator in the status bar |
+| `gitRebased.showStatusBarActions` | `false` | Show Fetch / Pull / Push / Commit next to the status-bar branch widget |
 
 ## Commands
 
@@ -134,6 +145,8 @@ To run from source, open this folder in VS Code and use the **Run Extension (Dem
 | `Git Rebased: Manage Remotes...` | Open the Git Remotes dialog |
 | `Git Rebased: Add Remote...` | Open the Git Remotes dialog with Define Remote |
 | `Git Rebased: Refresh Remotes` | Refresh the Remotes view and dialog |
+| `Git Rebased: Switch Project...` | Open the project switcher quick pick (recent projects and window actions); also available as the project button in the editor title bar |
+| `Git Rebased: Use Project Switcher in Title Bar` | Set `workbench.editor.editorActionsLocation` to `titleBar` so editor actions (including the project button) appear in the window title bar |
 
 Tree item actions (accept a side, revert resolution, open file, fetch/edit/remove remote, copy remote URL) appear on tree rows and view title bars.
 
