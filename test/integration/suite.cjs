@@ -718,6 +718,119 @@ async function run() {
         .update('editorActionsLocation', previousLocation, vscode.ConfigurationTarget.Global);
     }
     console.log('[integration] project switcher ok');
+
+    // 16. Git history view and read-only three-pane merge review.
+    git(repo, ['checkout', '-qb', 'history-feature', 'HEAD']);
+    fs.writeFileSync(path.join(repo, 'merge-history.txt'), 'feature version\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'history feature change']);
+    git(repo, ['checkout', '-q', 'main']);
+    fs.writeFileSync(path.join(repo, 'merge-history.txt'), 'main version\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'history main change']);
+    try {
+      git(repo, ['merge', 'history-feature']);
+    } catch {
+      // Expected add/add conflict; resolved below.
+    }
+    fs.writeFileSync(path.join(repo, 'merge-history.txt'), 'resolved version\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'history merge commit']);
+    const mergeHash = git(repo, ['rev-parse', 'HEAD']).trim();
+    await controller.refresh('command');
+
+    const historyExt = vscode.extensions.getExtension('thinkdream.git-rebased');
+    const historyContrib = historyExt.packageJSON.contributes;
+    assert.ok(
+      historyContrib.views.gitRebased.some((v) => v.id === 'gitRebased.historyView'),
+      'history view should live in the Git Rebased sidebar container',
+    );
+    for (const id of ['gitRebased.openHistoryView', 'gitRebased.history.refresh']) {
+      assert.ok(historyContrib.commands.some((c) => c.command === id), `missing command ${id}`);
+    }
+
+    const historyState = await controller.buildHistoryState(2);
+    assert.equal(historyState.active.root, repo);
+    assert.equal(historyState.active.commits.length, 2);
+    assert.equal(historyState.active.hasMore, true);
+    assert.equal(historyState.active.commits[0].hash, mergeHash);
+    assert.equal(historyState.active.commits[0].subject, 'history merge commit');
+    assert.equal(historyState.active.commits[0].parents.length, 2);
+
+    const handledFiles = await controller.loadHistoryMergeFiles(repo, mergeHash);
+    assert.deepEqual(
+      handledFiles.map((file) => [file.path, file.status]),
+      [['merge-history.txt', 'modified']],
+    );
+
+    const reviewInit = await controller.manager.buildHistoryMergeReviewInit(
+      repo,
+      mergeHash,
+      'merge-history.txt',
+    );
+    assert.equal(reviewInit.mode, 'review');
+    assert.equal(reviewInit.review.shortHash, mergeHash.slice(0, 7));
+    assert.equal(reviewInit.leftText, 'main version');
+    assert.equal(reviewInit.rightText, 'feature version');
+    assert.equal(reviewInit.baseText, 'resolved version');
+
+    await vscode.commands.executeCommand('gitRebased.openHistoryView');
+    await waitFor(
+      () => controller.historyViewProvider.isReady(),
+      10000,
+      'Git history webview to send ready',
+    );
+    await controller.openHistoryMergeReview(repo, mergeHash, 'merge-history.txt');
+    await waitFor(
+      () => controller.historyReviewPanels.isReady(repo, mergeHash, 'merge-history.txt'),
+      10000,
+      'merge review webview to send ready',
+    );
+    assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), true);
+    controller.historyReviewPanels.close(repo, mergeHash, 'merge-history.txt');
+    assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), false);
+    // Native Git history diff: a git: diff opened from a merge commit node can jump to three-pane review.
+    const parentHash = git(repo, ['rev-parse', 'HEAD^1']).trim();
+    const diffPath = path.join(repo, 'merge-history.txt');
+    const gitUriFor = (ref) =>
+      vscode.Uri.file(diffPath).with({
+        scheme: 'git',
+        query: JSON.stringify({ path: diffPath, ref }),
+      });
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      gitUriFor(parentHash),
+      gitUriFor(mergeHash),
+      'Merge history diff',
+    );
+    await waitFor(
+      async () =>
+        (await controller.activeNativeMergeTargets()).some(
+          (target) =>
+            target.root === repo &&
+            target.commit === mergeHash &&
+            target.path === 'merge-history.txt',
+        ),
+      5000,
+      'native Git merge diff detection',
+    );
+    assert.ok(
+      historyContrib.menus['editor/title'].some(
+        (menu) =>
+          menu.command === 'gitRebased.history.reviewNativeMerge' &&
+          String(menu.when).includes('nativeMergeReviewAvailable'),
+      ),
+      'merge review editor title action should be contributed',
+    );
+    await vscode.commands.executeCommand('gitRebased.history.reviewNativeMerge');
+    await waitFor(
+      () => controller.historyReviewPanels.isReady(repo, mergeHash, 'merge-history.txt'),
+      10000,
+      'native merge review webview to send ready',
+    );
+    assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), true);
+    controller.historyReviewPanels.close(repo, mergeHash, 'merge-history.txt');
+    console.log('[integration] git history flow ok');
   } finally {
     for (const dir of extraDirs) {
       fs.rmSync(dir, { recursive: true, force: true });

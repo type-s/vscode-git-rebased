@@ -1,0 +1,497 @@
+import './styles/base.css';
+import './styles/history.css';
+import {
+  createTranslator,
+  translateCount,
+  type Locale,
+  type MessageKey,
+  type Translator,
+} from '../shared/i18n';
+import type {
+  HistoryActiveRepo,
+  HistoryCommitInfo,
+  HistoryMergeFileInfo,
+  HistoryState,
+  HistoryToHost,
+  HistoryToWebview,
+} from '../shared/protocol';
+import {
+  buildMenu,
+  clear,
+  closePopover,
+  h,
+  icon,
+  onHostMessage,
+  openPopover,
+  postToHost,
+  showToast,
+  type MenuEntry,
+} from './common';
+import { type IconName } from './icons';
+
+const FILE_ICONS: Record<HistoryMergeFileInfo['status'], IconName> = {
+  modified: 'file-modified',
+  added: 'file-added',
+  deleted: 'file-deleted',
+  renamed: 'file-renamed',
+};
+
+function spinner(className = 'hist-spinner'): HTMLSpanElement {
+  const node = h('span', className);
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+function formatHistoryDate(iso: string, locale: Locale): string {
+  if (!iso) {
+    return '';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  try {
+    return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    }).format(date);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+class HistoryApp {
+  private root!: HTMLElement;
+  private locale: Locale = 'en';
+  private t: Translator = createTranslator('en');
+  private state: HistoryState | null = null;
+  private initialized = false;
+  private expanded = new Set<string>();
+  private filesByCommit = new Map<string, HistoryMergeFileInfo[]>();
+  private loadingCommits = new Set<string>();
+  private errorsByCommit = new Map<string, string>();
+  private loadingMore = false;
+  private lastRepoRoot = '';
+  private pendingFocusId: string | null = null;
+
+  start(): void {
+    this.root = document.getElementById('root') as HTMLElement;
+    onHostMessage<HistoryToWebview>((message) => this.onHostMessage(message));
+    postToHost({ type: 'ready' });
+  }
+
+  private tr(key: MessageKey, params?: Record<string, string | number>): string {
+    return this.t(key, params);
+  }
+
+  private tc(base: string, count: number): string {
+    return translateCount(this.locale, base, count);
+  }
+
+  private onHostMessage(message: HistoryToWebview): void {
+    switch (message.type) {
+      case 'init':
+        this.locale = message.locale;
+        this.t = createTranslator(message.locale);
+        this.state = message.state;
+        this.initialized = true;
+        this.syncRepoState();
+        this.render();
+        break;
+      case 'update':
+        this.state = message.state;
+        this.loadingMore = false;
+        this.syncRepoState();
+        this.render();
+        break;
+      case 'locale':
+        if (this.locale !== message.locale) {
+          this.locale = message.locale;
+          this.t = createTranslator(message.locale);
+          this.render();
+        }
+        break;
+      case 'notice':
+        showToast(message.notice.level, message.notice.message);
+        break;
+      case 'mergeFiles': {
+        const key = `${message.repoRoot}:${message.hash}`;
+        this.loadingCommits.delete(key);
+        if (message.error !== undefined) {
+          this.errorsByCommit.set(key, message.error);
+          this.filesByCommit.delete(key);
+        } else {
+          this.errorsByCommit.delete(key);
+          this.filesByCommit.set(key, message.files ?? []);
+        }
+        if (this.state?.active?.root === message.repoRoot) {
+          this.pendingFocusId = `hist-commit-${message.hash}`;
+          this.render();
+        }
+        break;
+      }
+    }
+  }
+
+  private activeContext(): { state: HistoryState; active: HistoryActiveRepo } | null {
+    if (!this.initialized || !this.state || !this.state.active) {
+      return null;
+    }
+    return { state: this.state, active: this.state.active };
+  }
+
+  private syncRepoState(): void {
+    const active = this.state?.active;
+    const root = active?.root ?? '';
+    if (root !== this.lastRepoRoot) {
+      this.lastRepoRoot = root;
+      this.expanded.clear();
+      this.filesByCommit.clear();
+      this.loadingCommits.clear();
+      this.errorsByCommit.clear();
+      this.loadingMore = false;
+      return;
+    }
+    if (!active) {
+      return;
+    }
+    const hashes = new Set(active.commits.map((commit) => commit.hash));
+    for (const hash of [...this.expanded]) {
+      if (!hashes.has(hash)) {
+        this.expanded.delete(hash);
+      }
+    }
+  }
+
+  private commitKey(hash: string): string {
+    return `${this.state?.active?.root ?? ''}:${hash}`;
+  }
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  private render(): void {
+    closePopover();
+    const previousList = document.getElementById('hist-list');
+    const scrollTop = previousList?.scrollTop ?? 0;
+    const activeEl = document.activeElement;
+    const focusId =
+      this.pendingFocusId ??
+      (activeEl instanceof HTMLElement && activeEl.id ? activeEl.id : null);
+    this.pendingFocusId = null;
+
+    clear(this.root);
+    const app = h('div', 'app history-app');
+    const ctx = this.activeContext();
+    if (!ctx) {
+      app.append(this.buildNoRepo());
+      this.root.append(app);
+      return;
+    }
+    const { state, active } = ctx;
+    app.append(this.buildHeader(state, active));
+    const list = h('div', 'hist-list');
+    list.id = 'hist-list';
+    if (!active.hasHead || active.commits.length === 0) {
+      list.append(this.buildEmpty());
+    } else {
+      for (const commit of active.commits) {
+        list.append(this.buildCommitRow(commit));
+        if (this.isMerge(commit) && this.expanded.has(commit.hash)) {
+          list.append(this.buildMergeFiles(commit, active));
+        }
+      }
+      if (active.hasMore) {
+        const more = h(
+          'button',
+          'hist-load-more',
+          this.loadingMore ? this.tr('history.loadingMore') : this.tr('history.loadMore'),
+        );
+        more.type = 'button';
+        more.id = 'hist-load-more';
+        more.disabled = this.loadingMore;
+        more.addEventListener('click', () => this.loadMore());
+        list.append(more);
+      }
+    }
+    app.append(list);
+    this.root.append(app);
+    list.scrollTop = scrollTop;
+    if (focusId) {
+      const target = document.getElementById(focusId);
+      if (target instanceof HTMLElement && !(target as HTMLButtonElement).disabled) {
+        target.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  private buildNoRepo(): HTMLElement {
+    const wrap = h('div', 'hist-empty-full');
+    wrap.append(icon('branch', 'hist-empty-icon'));
+    wrap.append(h('div', 'hist-empty-title', this.tr('gitview.changes.noRepo')));
+    wrap.append(h('div', 'hist-empty-hint', this.tr('gitview.changes.noRepoHint')));
+    return wrap;
+  }
+
+  private buildEmpty(): HTMLElement {
+    const wrap = h('div', 'hist-empty');
+    wrap.append(icon('history', 'hist-empty-icon'));
+    wrap.append(h('div', 'hist-empty-title', this.tr('history.empty')));
+    wrap.append(h('div', 'hist-empty-hint', this.tr('history.emptyHint')));
+    return wrap;
+  }
+
+  private buildHeader(state: HistoryState, active: HistoryActiveRepo): HTMLElement {
+    const header = h('div', 'hist-header');
+    const row1 = h('div', 'hist-header-row');
+    if (state.repos.length > 1) {
+      const repoBtn = h('button', 'hist-repo-btn');
+      repoBtn.type = 'button';
+      repoBtn.id = 'hist-repo-btn';
+      repoBtn.title = this.tr('history.repo.switch');
+      repoBtn.append(h('span', 'hist-repo-name', active.name), icon('chevron-down', 'hist-chevron-sm'));
+      repoBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.openRepoMenu(repoBtn, state);
+      });
+      row1.append(repoBtn);
+    } else {
+      row1.append(h('span', 'hist-repo-name', active.name));
+    }
+    row1.append(h('div', 'spacer'));
+    const branchPill = h('span', 'hist-branch-pill');
+    branchPill.append(icon('branch'));
+    branchPill.append(
+      h(
+        'span',
+        'hist-branch-name',
+        active.detached ? this.tr('gitview.branch.detached') : active.branch,
+      ),
+    );
+    row1.append(branchPill);
+    header.append(row1);
+    const row2 = h('div', 'hist-sub-row');
+    row2.append(h('span', 'hist-count', this.tc('history.count', active.commits.length)));
+    header.append(row2);
+    return header;
+  }
+
+  private openRepoMenu(anchor: HTMLElement, state: HistoryState): void {
+    const entries: MenuEntry[] = state.repos.map((repo) => ({
+      label: repo.name,
+      checked: state.activeRepoRoot === repo.root,
+      onClick: () => {
+        postToHost({ type: 'selectRepo', root: repo.root });
+      },
+    }));
+    openPopover({
+      anchor,
+      align: 'left',
+      content: buildMenu(entries),
+      className: 'repo-menu',
+      minWidth: 200,
+    });
+  }
+
+  private isMerge(commit: HistoryCommitInfo): boolean {
+    return commit.parents.length > 1;
+  }
+
+  private buildCommitRow(commit: HistoryCommitInfo): HTMLElement {
+    const merge = this.isMerge(commit);
+    const expanded = merge && this.expanded.has(commit.hash);
+    const row = h(
+      'div',
+      `hist-row${merge ? ' merge' : ''}${expanded ? ' expanded' : ''}`,
+    );
+    row.id = `hist-commit-${commit.hash}`;
+    row.dataset.hash = commit.hash;
+    row.dataset.merge = merge ? 'true' : 'false';
+    if (merge) {
+      row.tabIndex = 0;
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      row.title = this.tr('history.hint.merge');
+      row.addEventListener('click', () => this.toggleMerge(commit.hash));
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          this.toggleMerge(commit.hash);
+        }
+      });
+    } else {
+      row.title = `${commit.hash}\n${commit.subject}`;
+    }
+
+    const lead = h('span', 'hist-lead');
+    if (merge) {
+      const chevron = h('span', 'hist-chevron');
+      chevron.append(icon(expanded ? 'chevron-down' : 'chevron-right'));
+      lead.append(chevron);
+      const node = h('span', 'hist-node merge');
+      node.append(icon('merge'));
+      lead.append(node);
+    } else {
+      lead.append(h('span', 'hist-chevron hist-chevron-empty'));
+      const node = h('span', 'hist-node');
+      node.append(h('span', 'hist-node-dot'));
+      lead.append(node);
+    }
+    row.append(lead);
+
+    const content = h('div', 'hist-content');
+    const top = h('div', 'hist-top');
+    const subject = h('span', 'hist-subject', commit.subject || '—');
+    subject.title = commit.subject;
+    top.append(subject);
+    const hash = h('span', 'hist-hash', commit.shortHash);
+    hash.title = commit.hash;
+    top.append(hash);
+    content.append(top);
+
+    const meta = h('div', 'hist-meta');
+    if (commit.author) {
+      meta.append(h('span', 'hist-author', commit.author));
+    }
+    const dateText = formatHistoryDate(commit.date, this.locale);
+    if (dateText) {
+      if (commit.author) {
+        meta.append(h('span', 'hist-meta-sep', '·'));
+      }
+      meta.append(h('span', 'hist-date', dateText));
+    }
+    if (merge) {
+      meta.append(h('span', 'hist-badge', this.tr('history.badge.merge')));
+    }
+    content.append(meta);
+
+    if (commit.refs.length > 0) {
+      const refs = h('div', 'hist-refs');
+      for (const ref of commit.refs) {
+        const head = ref === 'HEAD' || ref.startsWith('HEAD -> ');
+        const chip = h('span', `hist-ref${head ? ' head' : ''}`, ref.replace(' -> ', ' → '));
+        chip.title = ref;
+        refs.append(chip);
+      }
+      content.append(refs);
+    }
+    row.append(content);
+    return row;
+  }
+
+  private toggleMerge(hash: string): void {
+    if (this.expanded.has(hash)) {
+      this.expanded.delete(hash);
+      this.pendingFocusId = `hist-commit-${hash}`;
+      this.render();
+      return;
+    }
+    this.expanded.add(hash);
+    const key = this.commitKey(hash);
+    if (!this.filesByCommit.has(key) && !this.loadingCommits.has(key)) {
+      this.requestMergeFiles(hash);
+      return;
+    }
+    this.pendingFocusId = `hist-commit-${hash}`;
+    this.render();
+  }
+
+  private requestMergeFiles(hash: string): void {
+    const active = this.state?.active;
+    if (!active) {
+      return;
+    }
+    const key = this.commitKey(hash);
+    this.errorsByCommit.delete(key);
+    this.loadingCommits.add(key);
+    this.pendingFocusId = `hist-commit-${hash}`;
+    postToHost({ type: 'loadMergeFiles', repoRoot: active.root, hash } satisfies HistoryToHost);
+    this.render();
+  }
+
+  private retryMergeFiles(hash: string): void {
+    this.requestMergeFiles(hash);
+  }
+
+  private buildMergeFiles(commit: HistoryCommitInfo, active: HistoryActiveRepo): HTMLElement {
+    const key = this.commitKey(commit.hash);
+    const wrap = h('div', 'hist-files');
+    wrap.dataset.hash = commit.hash;
+    wrap.append(h('div', 'hist-files-title', this.tr('history.files.title')));
+    if (this.loadingCommits.has(key)) {
+      const loading = h('div', 'hist-files-state');
+      loading.append(spinner('hist-spinner'), h('span', '', this.tr('history.files.loading')));
+      wrap.append(loading);
+      return wrap;
+    }
+    const error = this.errorsByCommit.get(key);
+    if (error) {
+      const state = h('div', 'hist-files-state error');
+      state.append(icon('warning', 'hist-state-icon'));
+      state.append(h('span', 'hist-files-error', this.tr('history.files.error', { message: error })));
+      const retry = h('button', 'hist-retry', this.tr('history.action.retry'));
+      retry.type = 'button';
+      retry.id = `hist-retry-${commit.hash}`;
+      retry.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.retryMergeFiles(commit.hash);
+      });
+      state.append(retry);
+      wrap.append(state);
+      return wrap;
+    }
+    const files = this.filesByCommit.get(key);
+    if (!files) {
+      const loading = h('div', 'hist-files-state');
+      loading.append(spinner('hist-spinner'), h('span', '', this.tr('history.files.loading')));
+      wrap.append(loading);
+      return wrap;
+    }
+    if (files.length === 0) {
+      const empty = h('div', 'hist-files-state empty');
+      empty.append(h('div', 'hist-files-empty-title', this.tr('history.files.empty')));
+      empty.append(h('div', 'hist-files-empty-hint', this.tr('history.files.emptyHint')));
+      wrap.append(empty);
+      return wrap;
+    }
+    for (const file of files) {
+      const row = h('button', 'hist-file-row');
+      row.type = 'button';
+      row.dataset.path = file.path;
+      row.dataset.status = file.status;
+      row.title = `${file.path}\n${this.tr('history.files.open')}`;
+      row.append(icon(FILE_ICONS[file.status] ?? 'file-modified', 'hist-file-icon'));
+      row.append(h('span', 'hist-file-name', file.name));
+      if (file.directory) {
+        row.append(h('span', 'hist-file-dir', file.directory));
+      }
+      row.append(icon('compare', 'hist-file-action'));
+      row.addEventListener('click', (event) => {
+        event.stopPropagation();
+        postToHost({
+          type: 'openMergeReview',
+          repoRoot: active.root,
+          hash: commit.hash,
+          path: file.path,
+        } satisfies HistoryToHost);
+      });
+      wrap.append(row);
+    }
+    return wrap;
+  }
+
+  private loadMore(): void {
+    if (this.loadingMore) {
+      return;
+    }
+    this.loadingMore = true;
+    this.pendingFocusId = 'hist-load-more';
+    postToHost({ type: 'loadMore' } satisfies HistoryToHost);
+    this.render();
+  }
+}
+
+const app = new HistoryApp();
+app.start();

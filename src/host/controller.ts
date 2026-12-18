@@ -5,6 +5,13 @@ import { promises as fs } from 'node:fs';
 import { absolutePathFor, runGitBuffer } from '../core/git';
 import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
+  parseNativeGitObjectUri,
+  readCommitSummary,
+  readHistoryLog,
+  readMergeCommitFiles,
+  type CommitSummary,
+} from '../core/history';
+import {
   OperationError,
   commitChanges,
   fetchAllRemotes,
@@ -29,6 +36,9 @@ import type {
   GitViewFileInfo,
   GitViewLastCommit,
   GitViewState,
+  HistoryActiveRepo,
+  HistoryMergeFileInfo,
+  HistoryState,
   PullStrategy as ProtocolPullStrategy,
   RemoteStartAction,
   RemotesState,
@@ -40,6 +50,8 @@ import { ConflictsTreeProvider, type ConflictTreeNode } from './conflictsTree';
 import { getLocale, setting } from './locale';
 import { MergePanels } from './mergePanel';
 import { GitViewProvider } from './gitViewProvider';
+import { HistoryReviewPanels } from './historyReviewPanel';
+import { HistoryViewProvider } from './historyViewProvider';
 import { OpenWindowsRegistry, type OpenWindowInfo } from './openWindows';
 import { currentWorkspaceProject, RecentProjectsStore } from './recentProjectsStore';
 import { RemotesPanel } from './remotesPanel';
@@ -49,6 +61,12 @@ import { RepoManager, type RefreshReason, type RepoSnapshot } from './repoManage
 type NoticeSource = 'dialog' | 'tree' | 'command';
 
 type QuickActionKind = 'fetch' | 'pull' | 'push';
+
+export interface NativeMergeDiffTarget {
+  root: string;
+  commit: string;
+  path: string;
+}
 
 function emptyConflictsState(): ConflictsState {
   return {
@@ -105,6 +123,8 @@ export class AppController implements vscode.Disposable {
   readonly remotesPanel: RemotesPanel;
   readonly remotesTreeProvider: RemotesTreeProvider;
   readonly gitViewProvider: GitViewProvider;
+  readonly historyViewProvider: HistoryViewProvider;
+  readonly historyReviewPanels: HistoryReviewPanels;
   readonly recentProjects: RecentProjectsStore;
   readonly openWindows: OpenWindowsRegistry;
 
@@ -119,6 +139,8 @@ export class AppController implements vscode.Disposable {
   private quickBusy: QuickActionKind | null = null;
   private readonly workspaceState: vscode.Memento;
   private gitViewRepoRoot: string | null = null;
+  private readonly commitSummaryCache = new Map<string, Promise<CommitSummary | null>>();
+  private nativeMergeContextSeq = 0;
   private recentMessages: Record<string, string[]> = {};
   private fileWatchTimer: NodeJS.Timeout | null = null;
   private readonly disposables: vscode.Disposable[] = [];
@@ -155,6 +177,8 @@ export class AppController implements vscode.Disposable {
       showCollapseAll: false,
     });
     this.gitViewProvider = new GitViewProvider(this, this.extensionUri);
+    this.historyViewProvider = new HistoryViewProvider(this, this.extensionUri);
+    this.historyReviewPanels = new HistoryReviewPanels(this, this.extensionUri);
     this.recentProjects = new RecentProjectsStore(context);
     this.openWindows = new OpenWindowsRegistry(context);
     this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -196,6 +220,15 @@ export class AppController implements vscode.Disposable {
       vscode.window.registerWebviewViewProvider('gitRebased.gitView', this.gitViewProvider, {
         webviewOptions: { retainContextWhenHidden: true },
       }),
+      vscode.window.registerWebviewViewProvider('gitRebased.historyView', this.historyViewProvider, {
+        webviewOptions: { retainContextWhenHidden: true },
+      }),
+      vscode.window.tabGroups.onDidChangeTabs(() => {
+        void this.updateNativeMergeReviewContext();
+      }),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => {
+        void this.updateNativeMergeReviewContext();
+      }),
       this.manager.onDidChange((snapshots, reason) => {
         this.onSnapshotsChanged(snapshots, reason);
       }),
@@ -211,7 +244,9 @@ export class AppController implements vscode.Disposable {
       }),
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         this.gitViewProvider.update();
+        this.historyViewProvider.update();
         this.updateGitWidget();
+        void this.updateNativeMergeReviewContext();
         if (!editor || editor.document.uri.scheme !== 'file') {
           return;
         }
@@ -253,6 +288,7 @@ export class AppController implements vscode.Disposable {
     await this.recordCurrentProject();
     this.updateOpenWindowSelf();
     this.openWindows.start();
+    void this.updateNativeMergeReviewContext();
   }
 
   dispose(): void {
@@ -272,6 +308,8 @@ export class AppController implements vscode.Disposable {
     this.conflictsPanels.closeAll();
     this.remotesPanel.dispose();
     this.gitViewProvider.dispose();
+    this.historyViewProvider.dispose();
+    this.historyReviewPanels.closeAll();
     this.openWindows.dispose();
     this.manager.dispose();
     this.treeProvider.dispose();
@@ -363,6 +401,7 @@ export class AppController implements vscode.Disposable {
     this.conflictsPanels.updateAll();
     this.remotesPanel.update();
     this.gitViewProvider.update();
+    this.historyViewProvider.update();
     for (const snapshot of snapshots) {
       const { root } = snapshot;
       if (!this.conflictsPanels.isOpen(root) && snapshot.unresolved.length === 0) {
@@ -435,6 +474,8 @@ export class AppController implements vscode.Disposable {
         this.mergePanels.updateLocale();
         this.remotesPanel.updateLocale();
         this.gitViewProvider.updateLocale();
+        this.historyViewProvider.updateLocale();
+        this.historyReviewPanels.updateLocale();
         this.treeProvider.refresh();
         this.remotesTreeProvider.refresh();
         this.updateStatusBar();
@@ -1366,6 +1407,206 @@ export class AppController implements vscode.Disposable {
     };
   }
 
+  async buildHistoryState(limit: number): Promise<HistoryState> {
+    const snapshots = [...this.manager.getSnapshots()].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.root.localeCompare(b.root),
+    );
+    const repos = snapshots.map((snapshot) => ({ root: snapshot.root, name: snapshot.name }));
+    const snapshot = this.activeGitViewSnapshot();
+    if (!snapshot) {
+      return { repos };
+    }
+    const worktree = snapshot.worktree;
+    const log = worktree.hasHead
+      ? await readHistoryLog(snapshot.root, limit)
+      : { commits: [], hasMore: false };
+    const active: HistoryActiveRepo = {
+      root: snapshot.root,
+      name: snapshot.name,
+      branch: worktree.branch,
+      detached: worktree.detached,
+      hasHead: worktree.hasHead,
+      commits: log.commits,
+      hasMore: log.hasMore,
+    };
+    return { repos, activeRepoRoot: snapshot.root, active };
+  }
+
+  async loadHistoryMergeFiles(root: string, hash: string): Promise<HistoryMergeFileInfo[]> {
+    if (!this.manager.getSnapshot(root)) {
+      throw new Error('Repository not found.');
+    }
+    return readMergeCommitFiles(root, hash);
+  }
+
+  async openHistoryMergeReview(root: string, hash: string, relPath: string): Promise<void> {
+    try {
+      await this.historyReviewPanels.open(root, hash, relPath);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      if (text === 'NOT_MERGE') {
+        void vscode.window.showWarningMessage(this.t('host.history.notMerge'));
+        return;
+      }
+      void vscode.window.showErrorMessage(this.t('host.error.unexpected', { message: text }));
+    }
+  }
+
+  private collectActiveTabDiffUris(): Array<{ original?: vscode.Uri; modified?: vscode.Uri }> {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input as unknown;
+    if (!input || typeof input !== 'object') {
+      return [];
+    }
+    const asUri = (value: unknown): vscode.Uri | undefined => {
+      if (!value || typeof value !== 'object') {
+        return undefined;
+      }
+      const candidate = value as { scheme?: unknown };
+      return typeof candidate.scheme === 'string' ? (value as vscode.Uri) : undefined;
+    };
+    const record = input as Record<string, unknown>;
+    const out: Array<{ original?: vscode.Uri; modified?: vscode.Uri }> = [];
+    if (Array.isArray(record.textDiffs)) {
+      for (const item of record.textDiffs) {
+        if (!item || typeof item !== 'object') continue;
+        const diff = item as Record<string, unknown>;
+        const original = asUri(diff.original);
+        const modified = asUri(diff.modified);
+        if (original || modified) out.push({ original, modified });
+      }
+      return out;
+    }
+    const original = asUri(record.original);
+    const modified = asUri(record.modified);
+    if (original || modified) {
+      out.push({ original, modified });
+    }
+    return out;
+  }
+
+  private getCommitSummaryCached(root: string, ref: string): Promise<CommitSummary | null> {
+    const key = `${root}\u0000${ref}`;
+    let pending = this.commitSummaryCache.get(key);
+    if (!pending) {
+      pending = readCommitSummary(root, ref).catch(() => null);
+      this.commitSummaryCache.set(key, pending);
+      if (this.commitSummaryCache.size > 300) {
+        const oldest = this.commitSummaryCache.keys().next().value;
+        if (oldest !== undefined) {
+          this.commitSummaryCache.delete(oldest);
+        }
+      }
+    }
+    return pending;
+  }
+
+  /**
+   * Files changed in a merge commit that are currently open in a native Git
+   * diff/multi-diff editor (e.g. clicked in the Source Control Graph tree).
+   */
+  async activeNativeMergeTargets(): Promise<NativeMergeDiffTarget[]> {
+    const targets: NativeMergeDiffTarget[] = [];
+    const seen = new Set<string>();
+    for (const diff of this.collectActiveTabDiffUris()) {
+      const modified = parseNativeGitObjectUri(diff.modified);
+      if (!modified) {
+        continue;
+      }
+      const original = parseNativeGitObjectUri(diff.original);
+      const snapshot =
+        this.manager.snapshotForFile(modified.path) ??
+        (original ? this.manager.snapshotForFile(original.path) : undefined);
+      if (!snapshot) {
+        continue;
+      }
+      const rel = path.relative(snapshot.root, modified.path);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+        continue;
+      }
+      const summary = await this.getCommitSummaryCached(snapshot.root, modified.ref);
+      if (!summary || summary.parents.length < 2) {
+        continue;
+      }
+      if (original && !summary.parents.includes(original.ref)) {
+        continue;
+      }
+      const relPath = rel.split(path.sep).join('/');
+      const key = `${snapshot.root}\u0000${summary.hash}\u0000${relPath}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      targets.push({ root: snapshot.root, commit: summary.hash, path: relPath });
+    }
+    return targets;
+  }
+
+  private async updateNativeMergeReviewContext(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    const seq = ++this.nativeMergeContextSeq;
+    let available = false;
+    try {
+      available = (await this.activeNativeMergeTargets()).length > 0;
+    } catch (error) {
+      console.warn('[git-rebased] failed to detect native merge diff:', error);
+    }
+    if (seq !== this.nativeMergeContextSeq || this.disposed) {
+      return;
+    }
+    void vscode.commands.executeCommand(
+      'setContext',
+      'gitRebased.nativeMergeReviewAvailable',
+      available,
+    );
+  }
+
+  async commandReviewNativeMerge(): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    const targets = await this.activeNativeMergeTargets();
+    if (targets.length === 0) {
+      void vscode.window.showInformationMessage(this.t('host.history.noActiveMergeDiff'));
+      return;
+    }
+    let target = targets[0];
+    if (targets.length > 1) {
+      const items = targets.map((item) => ({
+        label: posixBaseName(item.path),
+        description: posixDirName(item.path),
+        detail: `${item.commit.slice(0, 7)} · ${item.path}`,
+        target: item,
+      }));
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: this.t('host.history.pickNativeMergeFile'),
+      });
+      if (!picked) {
+        return;
+      }
+      target = picked.target;
+    }
+    await this.openHistoryMergeReview(target.root, target.commit, target.path);
+  }
+
+  async focusHistoryView(): Promise<void> {
+    try {
+      await vscode.commands.executeCommand('gitRebased.historyView.focus');
+    } catch {
+      await vscode.commands.executeCommand('workbench.view.extension.gitRebased');
+    }
+  }
+
+  async commandOpenHistoryView(): Promise<void> {
+    await this.focusHistoryView();
+  }
+
+  async commandRefreshHistory(): Promise<void> {
+    await this.refresh('command');
+    this.historyViewProvider.update(true);
+  }
+
   updateGitWidget(): void {
     const state = this.buildGitViewState();
     const active = state.active;
@@ -1884,6 +2125,7 @@ export class AppController implements vscode.Disposable {
     if (this.manager.getSnapshot(root)) {
       this.gitViewRepoRoot = root;
       this.gitViewProvider.update();
+      this.historyViewProvider.update();
       this.updateGitWidget();
     }
   }

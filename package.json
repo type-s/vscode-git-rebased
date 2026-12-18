@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -204,6 +204,21 @@
         "title": "%command.projects.useTitleBar%",
         "category": "Git Rebased",
         "icon": "$(layout)"
+      },
+      {
+        "command": "gitRebased.openHistoryView",
+        "title": "%command.openHistoryView%",
+        "icon": "$(history)"
+      },
+      {
+        "command": "gitRebased.history.refresh",
+        "title": "%command.history.refresh%",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitRebased.history.reviewNativeMerge",
+        "title": "%command.history.reviewNativeMerge%",
+        "icon": "$(git-merge)"
       }
     ],
     "configuration": {
@@ -315,6 +330,11 @@
         {
           "id": "gitRebased.remotesView",
           "name": "%view.remotes.name%"
+        },
+        {
+          "id": "gitRebased.historyView",
+          "name": "%view.history.name%",
+          "type": "webview"
         }
       ]
     },
@@ -414,6 +434,16 @@
           "command": "gitRebased.showConflicts",
           "when": "view == gitRebased.gitView",
           "group": "navigation@3"
+        },
+        {
+          "command": "gitRebased.openHistoryView",
+          "when": "view == gitRebased.gitView",
+          "group": "navigation@4"
+        },
+        {
+          "command": "gitRebased.history.refresh",
+          "when": "view == gitRebased.historyView",
+          "group": "navigation@1"
         }
       ],
       "scm/title": [
@@ -461,6 +491,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "gitRebased.history.reviewNativeMerge",
+          "when": "gitRebased.nativeMergeReviewAvailable",
+          "group": "navigation@8"
+        },
         {
           "command": "gitRebased.quick.fetch",
           "when": "gitRebased.hasRepos && config.gitRebased.showEditorActions",

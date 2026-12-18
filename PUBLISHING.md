@@ -79,7 +79,7 @@ pnpm run package
 检查生成的 VSIX：
 
 ```bash
-unzip -l git-rebased-0.6.5.vsix
+unzip -l git-rebased-0.6.6.vsix
 ```
 
 确认包含 `extension/package.json`、`extension/readme.md`、`extension/LICENSE.txt`、`extension/THIRD_PARTY_NOTICES.md`、`extension/media/icon.png`、`extension/dist/extension.js` 以及 `extension/dist/webview/` 下的四个界面产物。
@@ -93,14 +93,14 @@ pnpm exec vsce login thinkdream
 # 按提示粘贴 Azure DevOps PAT
 
 pnpm run package
-pnpm exec vsce publish --packagePath git-rebased-0.6.5.vsix
+pnpm exec vsce publish --packagePath git-rebased-0.6.6.vsix
 ```
 
 ### 方式 B：打 tag 后由 GitHub Actions 发布
 
 ```bash
-git tag v0.6.5
-git push origin v0.6.5
+git tag v0.6.6
+git push origin v0.6.6
 ```
 
 `.github/workflows/release.yml` 会：
@@ -130,8 +130,8 @@ git push origin v0.6.5
 
 ```bash
 git add .
-git commit -m "release: v0.6.5"
-git tag v0.6.5
+git commit -m "release: v0.6.6"
+git tag v0.6.6
 git push origin main --tags
 ```
 

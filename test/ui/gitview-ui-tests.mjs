@@ -322,6 +322,234 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
     await browser.close();
   });
 
+  await test('gitview: display mode switches between flat list and file tree', async () => {
+    const { browser, page, errors } = await openHarness('gitview', GITVIEW_SIZE);
+    await initGitView(page, gitViewFixture());
+
+    // Default is a flat list.
+    assert.equal(await page.locator('#gv-view-flat').getAttribute('aria-pressed'), 'true');
+    assert.equal(
+      await page.locator('#gv-view-flat').evaluate((el) => el.classList.contains('toggle-active')),
+      true,
+    );
+    assert.equal(await page.locator('#gv-view-tree').getAttribute('aria-pressed'), 'false');
+    assert.match(await page.locator('#gv-view-tree').getAttribute('title'), /Show changes as a file tree/);
+    assert.equal(await page.locator('.folder-row').count(), 0);
+    assert.equal(await page.locator('.gv-file-dir').count(), 7);
+
+    // Switch to file tree mode.
+    await page.locator('#gv-view-tree').click();
+    assert.equal(await page.locator('#gv-view-tree').getAttribute('aria-pressed'), 'true');
+    assert.equal(
+      await page.locator('#gv-view-tree').evaluate((el) => el.classList.contains('toggle-active')),
+      true,
+    );
+    assert.equal(await page.locator('#gv-view-flat').getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => window.__state.viewMode), 'tree');
+    assert.equal(await page.locator('.gv-file-dir').count(), 0);
+    assert.deepEqual(
+      await page.locator('.folder-row').evaluateAll((els) =>
+        els.map((el) => [
+          el.dataset.group,
+          el.dataset.dir,
+          el.dataset.depth,
+          el.querySelector('.gv-folder-name')?.textContent,
+        ]),
+      ),
+      [
+        ['changes', 'legacy', '0', 'legacy'],
+        ['changes', 'src', '0', 'src'],
+        ['changes', 'src/ui', '1', 'ui'],
+        ['changes', 'src/utils', '1', 'utils'],
+        ['changes', 'test', '0', 'test'],
+        ['unversioned', 'notes', '0', 'notes'],
+      ],
+    );
+    assert.deepEqual(
+      await page.locator('.file-row').evaluateAll((els) =>
+        els.map((el) => [el.dataset.path, el.dataset.depth]),
+      ),
+      [
+        ['legacy/old-config.ts', '1'],
+        ['src/ui/new-name.ts', '2'],
+        ['src/utils/format.ts', '2'],
+        ['src/app.ts', '1'],
+        ['test/app.test.ts', '1'],
+        ['notes/todo.md', '1'],
+        ['scratch.txt', '0'],
+      ],
+    );
+
+    // Folder checkboxes toggle every file underneath with indeterminate state.
+    const changesSrc = page.locator('.folder-row[data-group="changes"][data-dir="src"]');
+    assert.equal(await changesSrc.locator('.gv-check').isChecked(), true);
+    await changesSrc.locator('.gv-check').uncheck();
+    for (const path of ['src/app.ts', 'src/utils/format.ts', 'src/ui/new-name.ts']) {
+      assert.equal(
+        await page.locator(`.file-row[data-path="${path}"] .gv-check`).isChecked(),
+        false,
+        `expected ${path} unchecked`,
+      );
+    }
+    assert.equal(await page.locator('#gv-group-changes').evaluate((el) => el.indeterminate), true);
+    assert.equal(
+      await page.locator('.folder-row[data-dir="src/utils"] .gv-check').isChecked(),
+      false,
+    );
+    await page.locator('.folder-row[data-dir="src/utils"] .gv-check').check();
+    assert.equal(
+      await page.locator('.file-row[data-path="src/utils/format.ts"] .gv-check').isChecked(),
+      true,
+    );
+    assert.equal(
+      await page.locator('.file-row[data-path="src/app.ts"] .gv-check').isChecked(),
+      false,
+    );
+    assert.equal(
+      await changesSrc.locator('.gv-check').evaluate((el) => el.indeterminate),
+      true,
+    );
+    await changesSrc.locator('.gv-check').check();
+    assert.equal(await page.locator('#gv-group-changes').isChecked(), true);
+
+    // Selecting a file still works in tree mode, and folders collapse independently.
+    await page.locator('.file-row[data-path="src/utils/format.ts"]').click();
+    assert.equal(
+      await page.locator('.file-row.selected').getAttribute('data-path'),
+      'src/utils/format.ts',
+    );
+    await changesSrc.locator('.gv-folder-name').click();
+    assert.equal(
+      await page
+        .locator('.folder-row[data-dir="src"][data-group="changes"] .gv-folder-chevron')
+        .getAttribute('aria-expanded'),
+      'false',
+    );
+    assert.equal(await page.locator('.file-row[data-path="src/app.ts"]').count(), 0);
+    assert.equal(await page.locator('.file-row[data-path="legacy/old-config.ts"]').count(), 1);
+    assert.deepEqual(
+      await page.evaluate(() => window.__state.drafts['/Users/idea/IdeaProjects/demo'].collapsedDirs),
+      ['changes:src'],
+    );
+    await page
+      .locator('.folder-row[data-dir="src"][data-group="changes"] .gv-folder-chevron')
+      .click();
+    assert.equal(await page.locator('.file-row[data-path="src/app.ts"]').count(), 1);
+    await page.locator('.folder-row[data-dir="src/utils"]').click();
+    assert.equal(await page.locator('.file-row[data-path="src/utils/format.ts"]').count(), 0);
+    assert.equal(await page.locator('.file-row[data-path="src/app.ts"]').count(), 1);
+
+    // Collapse All / Expand All also reset folder collapse state.
+    await page.locator('#gv-collapse').click();
+    assert.equal(await page.locator('.folder-row').count(), 0);
+    assert.equal(await page.locator('.file-row').count(), 0);
+    await page.locator('#gv-expand').click();
+    assert.equal(await page.locator('.file-row[data-path="src/utils/format.ts"]').count(), 1);
+    assert.deepEqual(
+      await page.evaluate(() => window.__state.drafts['/Users/idea/IdeaProjects/demo'].collapsedDirs),
+      [],
+    );
+
+    // Switch back to flat list.
+    await page.locator('#gv-view-flat').click();
+    assert.equal(await page.locator('.folder-row').count(), 0);
+    assert.equal(await page.locator('.gv-file-dir').count(), 7);
+    assert.equal(await page.evaluate(() => window.__state.viewMode), 'flat');
+    assert.deepEqual(
+      await page.locator('.file-row').evaluateAll((els) => els.map((el) => el.dataset.path)),
+      [
+        'src/app.ts',
+        'src/utils/format.ts',
+        'test/app.test.ts',
+        'legacy/old-config.ts',
+        'src/ui/new-name.ts',
+        'notes/todo.md',
+        'scratch.txt',
+      ],
+    );
+
+    // Conflicted files also render as a tree under Merge Conflicts.
+    await page.locator('#gv-view-tree').click();
+    await initGitView(page, gitViewConflictFixture());
+    assert.deepEqual(
+      await page.locator('.folder-row').evaluateAll((els) =>
+        els.map((el) => [el.dataset.group, el.dataset.dir, el.querySelector('.gv-check') !== null]),
+      ),
+      [
+        ['conflicts', 'docs', false],
+        ['conflicts', 'src', false],
+        ['conflicts', 'src/core', false],
+        ['changes', 'src', true],
+        ['unversioned', 'notes', true],
+      ],
+    );
+    assert.equal(
+      await page.locator('.folder-row[data-group="conflicts"][data-dir="src"] .gv-check').count(),
+      0,
+    );
+    const lockedFolder = page.locator('.folder-row[data-group="changes"][data-dir="src"] .gv-check');
+    assert.equal(await lockedFolder.isDisabled(), true);
+    assert.equal(await lockedFolder.isChecked(), true);
+    assert.equal(
+      await page.locator('.folder-row[data-group="unversioned"][data-dir="notes"] .gv-check').isDisabled(),
+      true,
+    );
+    await clearPosted(page);
+    await page.locator('.file-row[data-path="docs/guide.md"]').click();
+    assert.deepEqual(await posted(page), [
+      {
+        type: 'resolveFile',
+        repoRoot: '/Users/idea/IdeaProjects/demo',
+        path: 'docs/guide.md',
+      },
+    ]);
+
+    // Localized labels for the mode toggle.
+    await send(page, { type: 'locale', locale: 'zh' });
+    assert.equal(await page.locator('#gv-view-tree').getAttribute('aria-label'), '文件树');
+    assert.match(await page.locator('#gv-view-tree').getAttribute('title'), /以文件树显示更改/);
+    assert.equal(await page.locator('#gv-view-flat').getAttribute('aria-label'), '平铺列表');
+    assert.equal(errors.length, 0);
+    await browser.close();
+
+    // The view mode and per-folder collapse state are restored from saved webview state.
+    const persisted = await openHarness('gitview', {
+      ...GITVIEW_SIZE,
+      state: {
+        viewMode: 'tree',
+        drafts: {
+          '/Users/idea/IdeaProjects/demo': {
+            message: '',
+            amend: false,
+            unchecked: [],
+            selectedPath: null,
+            collapsedChanges: false,
+            collapsedUnversioned: false,
+            collapsedDirs: ['changes:src'],
+          },
+        },
+      },
+    });
+    await initGitView(persisted.page, gitViewFixture());
+    assert.equal(await persisted.page.locator('#gv-view-tree').getAttribute('aria-pressed'), 'true');
+    assert.equal(
+      await persisted.page
+        .locator('.folder-row[data-dir="src"][data-group="changes"] .gv-folder-chevron')
+        .getAttribute('aria-expanded'),
+      'false',
+    );
+    assert.equal(
+      await persisted.page.locator('.file-row[data-path="src/app.ts"]').count(),
+      0,
+    );
+    assert.equal(
+      await persisted.page.locator('.file-row[data-path="legacy/old-config.ts"]').count(),
+      1,
+    );
+    assert.equal(persisted.errors.length, 0);
+    await persisted.browser.close();
+  });
+
   await test('gitview: conflicts and operation banners', async () => {
     const { browser, page } = await openHarness('gitview', GITVIEW_SIZE);
     await initGitView(page, gitViewConflictFixture());

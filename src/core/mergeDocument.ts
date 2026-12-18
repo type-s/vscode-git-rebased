@@ -75,6 +75,8 @@ export interface SavedMergeState {
 
 export interface MergeDocumentOptions {
   autoApplyNonConflicting?: boolean;
+  /** Review mode: block results come from the base revision (e.g. a historical merge result). */
+  reviewResultFromBase?: boolean;
 }
 
 export interface CollapsedEntry {
@@ -98,6 +100,7 @@ export class MergeDocument {
   readonly base: string[];
   readonly left: string[];
   readonly right: string[];
+  readonly reviewResultFromBase: boolean;
   blocks: MergeBlock[];
   units: MergeUnit[];
   private nextUnitId = 1;
@@ -111,6 +114,7 @@ export class MergeDocument {
     this.base = cloneLines(base);
     this.left = cloneLines(left);
     this.right = cloneLines(right);
+    this.reviewResultFromBase = Boolean(options.reviewResultFromBase);
     this.blocks = buildBlocks(this.base, this.left, this.right, {
       autoApplyNonConflicting: options.autoApplyNonConflicting,
     });
@@ -155,8 +159,14 @@ export class MergeDocument {
       blockId: block.id,
       leftLines: cloneLines(block.leftLines),
       rightLines: cloneLines(block.rightLines),
-      resultLines: getBlockResultLines(block),
+      resultLines: this.blockResultLines(block),
     };
+  }
+
+  private blockResultLines(block: MergeBlock): string[] {
+    return this.reviewResultFromBase
+      ? cloneLines(block.baseLines)
+      : getBlockResultLines(block);
   }
 
   /** Restore a previously saved partial merge session. Returns false if it does not fit. */
@@ -233,7 +243,7 @@ export class MergeDocument {
             rightLines: cloneLines(block.rightLines),
             resultLines: block.manual
               ? cloneLines(savedUnit.resultLines)
-              : cloneLines(getBlockResultLines(block)),
+              : this.blockResultLines(block),
           });
         } else if (savedUnit.kind === 'manual') {
           nextUnits.push({
@@ -286,7 +296,7 @@ export class MergeDocument {
     if (block.manual) {
       return;
     }
-    unit.resultLines = cloneLines(getBlockResultLines(block));
+    unit.resultLines = this.blockResultLines(block);
   }
 
   syncAllBlockUnits(): void {

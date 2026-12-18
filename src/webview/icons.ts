@@ -2,6 +2,9 @@ export type IconName =
   | 'chevron-down'
   | 'chevron-up'
   | 'chevron-right'
+  | 'list'
+  | 'tree'
+  | 'folder'
   | 'eye'
   | 'wand'
   | 'x'
@@ -48,6 +51,10 @@ const ICONS: Record<IconName, string> = {
   'chevron-down': '<path d="M4 6l4 4 4-4"/>',
   'chevron-up': '<path d="M4 10l4-4 4 4"/>',
   'chevron-right': '<path d="M6 4l4 4-4 4"/>',
+  list: '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>',
+  tree: '<path d="M2.5 3.8h11M5.4 8h8.1M8.3 12.2h5.2"/>',
+  folder:
+    '<path d="M2 4.3a1 1 0 0 1 1-1h3l1.4 1.6h5.6a1 1 0 0 1 1 1v5.8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
   eye: '<path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.9"/>',
   wand: '<path d="M2.8 13.2l7.4-7.4"/><path d="M4.6 10.8l1.4 1.4"/><path d="M10.2 1.8v2.2M9.1 2.9h2.2M13.2 6v2.2M12.1 7.1h2.2M12.6 11.4v2.2M11.5 12.5h2.2"/>',
   x: '<path d="M4 4l8 8M12 4l-8 8"/>',
@@ -59,7 +66,7 @@ const ICONS: Record<IconName, string> = {
   apply: '<path d="M2 4.2h5.5M2 8h3.8M2 11.8h5.5"/><path d="M11 2.8v10.4M8.5 10.5L11 13l2.5-2.5"/>',
   'double-right': '<path d="M3.2 4l4 4-4 4M8.4 4l4 4-4 4"/>',
   'double-left': '<path d="M12.8 4l-4 4 4 4M7.6 4l-4 4 4 4"/>',
-  'double-all': '<path d="M1.6 4.3l3.1 3.7-3.1 3.7M5.4 4.3l3.1 3.7-3.1 3.7M9.6 4.3l3.1 3.7-3.1 3.7M13.4 4.3l-3.1 3.7 3.1 3.7"/>',
+  'double-all': '<path d="M1.4 4.4L3.6 8l-2.2 3.6M4.4 4.4L6.6 8l-2.2 3.6M14.6 4.4L12.4 8l2.2 3.6M11.6 4.4L9.4 8l2.2 3.6"/>',
   collapse: '<path d="M4 2.4L8 6l4-3.6M4 13.6L8 10l4 3.6"/>',
   warning: '<path d="M8 2.2l6.1 10.7H1.9z"/><path d="M8 6.4v3.1M8 11.5h.01"/>',
   'file-conflict':

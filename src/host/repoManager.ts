@@ -40,6 +40,7 @@ import {
 } from '../core/mergeEngine';
 import type { SavedMergeState } from '../core/mergeDocument';
 import { readWorktreeStatus, type WorktreeStatus } from '../core/worktree';
+import { loadMergeReviewInputs } from '../core/history';
 import type {
   ConflictFileInfo,
   ConflictsState,
@@ -699,6 +700,56 @@ export class RepoManager {
       savedState,
       options: {
         autoApplyNonConflicting: setting('autoApplyNonConflicting', false),
+        collapseUnchangedFragments: setting('collapseUnchangedFragments', true),
+        synchronizeScrolling: setting('synchronizeScrolling', true),
+        tabSize: editorTabSize(),
+      },
+    };
+  }
+
+  /** Build a read-only three-pane review state for a file handled by a merge commit. */
+  async buildHistoryMergeReviewInit(
+    root: string,
+    commit: string,
+    relPath: string,
+  ): Promise<MergeInitState> {
+    const inputs = await loadMergeReviewInputs(root, commit, relPath);
+    return {
+      locale: getLocale(),
+      repoRoot: root,
+      path: relPath,
+      absolutePath: absolutePathFor(root, relPath),
+      operation: {
+        kind: 'merge',
+        summary: {
+          type: 'merge',
+          theirs: inputs.rightInfo.label,
+          ours: inputs.leftInfo.label,
+        },
+        leftLabel: inputs.leftInfo.label,
+        rightLabel: inputs.rightInfo.label,
+        currentBranch: '',
+        canAbort: false,
+      },
+      binary: inputs.binary,
+      leftText: inputs.binary ? '' : inputs.left.lines.join('\n'),
+      rightText: inputs.binary ? '' : inputs.right.lines.join('\n'),
+      baseText: inputs.binary ? '' : inputs.result.lines.join('\n'),
+      leftInfo: inputs.leftInfo,
+      rightInfo: inputs.rightInfo,
+      leftStatus: inputs.left.exists ? 'modified' : 'deleted',
+      rightStatus: inputs.right.exists ? 'modified' : 'deleted',
+      totalConflicts: 0,
+      totalChanges: 0,
+      mode: 'review',
+      review: {
+        commit: inputs.summary.hash,
+        shortHash: inputs.summary.shortHash,
+        subject: inputs.summary.subject,
+        parents: inputs.summary.parents,
+      },
+      options: {
+        autoApplyNonConflicting: false,
         collapseUnchangedFragments: setting('collapseUnchangedFragments', true),
         synchronizeScrolling: setting('synchronizeScrolling', true),
         tabSize: editorTabSize(),

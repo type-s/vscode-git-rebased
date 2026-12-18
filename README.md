@@ -38,18 +38,30 @@ The result pane is a small custom editor, not Monaco. You can type, select, copy
 
 Resolutions are tracked in workspace state, so they survive window reloads. In a rebase the local branch being replayed is shown on the left and the upstream side on the right.
 
+The same three-pane layout is reused in read-only mode by the Git history view to review files handled by a merge commit: first parent on the left, merge result in the center and second parent on the right.
+
+![Merge review](docs/images/merge-review-dark-en.png)
+
 ### Git sidebar and commit tool window
 
-The **Git Rebased** activity-bar container has three views: **Git**, **Merge Conflicts** and **Remotes**. The Git view has:
+The **Git Rebased** activity-bar container has four views: **Git**, **Merge Conflicts**, **Remotes** and **History**. The Git view has:
 
 - Repository header with repository switcher (multi-root workspaces), branch pill (or `detached HEAD`), upstream and ahead/behind counts.
 - One-click **Fetch**, **Pull**, **Push** and **Remotes** buttons. Pull follows `gitRebased.pullStrategy` (merge, rebase or fast-forward only). Push sets the upstream to `origin` (or the first remote) when the branch has none. The button tooltips explain why a button is disabled.
 - Conflict banner with **Resolve**, and an operation banner with **Continue** (when no conflicts remain) and **Abort**.
-- Changes tree with **Changes** (including a **Merge Conflicts** subgroup) and **Unversioned Files**. Groups can be collapsed and have select-all checkboxes with an indeterminate state. Clicking a conflict row opens Merge Revisions. Double-clicking a file shows its diff. The toolbar can refresh, roll back the selected file, show its diff, and expand or collapse all. The context menu has Show Diff, Open File and Roll Back Changes.
-- Commit box with **Amend last commit**, commit message history, **Commit** and **Commit and Push...**. Only checked files are committed; unchecked files that were staged before are unstaged first. Drafts (message, amend state, unchecked files, selection, collapsed groups) are saved per repository and cleared after a successful commit.
+- Changes list with **Changes** (including a **Merge Conflicts** subgroup) and **Unversioned Files**. The toolbar switches between a flat list and a file tree; folders in tree mode can be collapsed individually and have tri-state checkboxes. Groups can be collapsed and have select-all checkboxes with an indeterminate state. Clicking a conflict row opens Merge Revisions. Double-clicking a file shows its diff. The toolbar can refresh, roll back the selected file, show its diff, switch the display mode, and expand or collapse all. The context menu has Show Diff, Open File and Roll Back Changes.
+- Commit box with **Amend last commit**, commit message history, **Commit** and **Commit and Push...**. Only checked files are committed; unchecked files that were staged before are unstaged first. Drafts (message, amend state, unchecked files, selection, collapsed groups and folders) are saved per repository and cleared after a successful commit; the flat/file-tree display mode is also remembered across reloads.
 - The gear menu switches the pull strategy and opens remotes, conflicts or refresh.
 
 While a merge or rebase is in progress, file checkboxes are disabled and all committable files are included, so finishing the operation commits the resolved result. Rollback restores tracked files, removes new or untracked files, refuses conflicted files and asks for confirmation first.
+
+### Git history and merge review
+
+The **History** view lists commits reachable from the current branch with refs, author, date and a merge badge. Use **Load more** for older commits and the header dropdown to switch repositories. Expand a merge commit to list the files handled by that merge: files whose merged result differs from all parents plus files modified on both sides since the merge base. Clicking a handled file opens a read-only three-pane **Merge Review** window with the first parent on the left, the merge result in the center and the second parent on the right. Binary files show a notice instead of text panes. The History view title bar has a Refresh button, the Git view title bar has a History button, and **Git Rebased: Show Git History** focuses the view.
+
+When you open a file under a merge commit in VS Code's built-in Source Control Graph (or view the commit's changes) and the native diff editor appears, its title bar shows **Open Merge Review (Three-Pane)**. Clicking it opens that file in the read-only three-pane review; for a multi-diff editor a quick pick lets you choose the file. The history node context menu itself is not available to third-party extensions on stable VS Code (proposed API), so this editor action is used instead.
+
+![Git history and merge review](docs/images/history-dark-en.png)
 
 ### Quick actions on the native Git UI
 
@@ -104,7 +116,7 @@ From the VS Code Marketplace, search for **Git Rebased** (publisher `thinkdream`
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.6.5.vsix
+code --install-extension git-rebased-0.6.6.vsix
 ```
 
 To run from source, open this folder in VS Code and use the **Run Extension (Demo Repo)** launch configuration. It builds the extension and opens `.demo-repo`, which contains sample hard, simple and binary conflicts. `pnpm run demo:repo` recreates that folder. `pnpm run watch` starts a watch build.
@@ -138,6 +150,9 @@ To run from source, open this folder in VS Code and use the **Run Extension (Dem
 | `Git Rebased: Abort Merge / Rebase...` | Abort the operation after confirmation |
 | `Git Rebased: Refresh Conflicts` | Re-inspect all repositories |
 | `Git Rebased: Open Git View` | Focus the Git sidebar view |
+| `Git Rebased: Show Git History` | Focus the History view |
+| `Git Rebased: Open Merge Review (Three-Pane)` | Open the file in the active native merge-commit diff in the read-only three-pane review |
+| `Git Rebased: Refresh Git History` | Refresh repositories and reload the History view |
 | `Git Rebased: Fetch All Remotes` | Quick action: `git fetch --all` |
 | `Git Rebased: Pull` | Quick action: pull with `gitRebased.pullStrategy` |
 | `Git Rebased: Push` | Quick action: push the current branch |

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { Locale } from '../shared/i18n';
 
-export type WebviewKind = 'conflicts' | 'merge' | 'remotes' | 'gitview';
+export type WebviewKind = 'conflicts' | 'merge' | 'remotes' | 'gitview' | 'history';
 
 /** Generate the HTML shell for a webview panel, loading the bundled script and stylesheet. */
 export function buildWebviewHtml(
