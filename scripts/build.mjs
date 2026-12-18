@@ -29,6 +29,7 @@ async function main() {
       merge: 'src/webview/merge.ts',
       remotes: 'src/webview/remotes.ts',
       gitview: 'src/webview/gitview.ts',
+      history: 'src/webview/history.ts',
     },
     outdir: 'dist/webview',
     bundle: true,

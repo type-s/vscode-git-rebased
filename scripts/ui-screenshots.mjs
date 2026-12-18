@@ -10,6 +10,9 @@ import {
   gitViewOperationFixture,
   gitViewCleanFixture,
   gitViewNoRemoteFixture,
+  historyFixture,
+  historyMergeFilesFixture,
+  historyReviewFixture,
   rootDir,
 } from '../test/ui/fixtures.mjs';
 
@@ -100,4 +103,41 @@ await gitview('gitview-settings-dark-en', 'dark', 'en', gitViewFixture(), async 
   await page.locator('#gv-message').fill('feature: add sidebar quick actions');
   await page.locator('#gv-settings').click();
 });
+async function history(name, theme, locale, expanded) {
+  const { browser, page, errors } = await openHarness('history', { width: 380, height: 720, theme });
+  const state = historyFixture();
+  await page.evaluate(({ locale, state }) => window.__send({ type: 'init', locale, state }), { locale, state });
+  await page.waitForTimeout(120);
+  if (expanded) {
+    await page.locator('.hist-row[data-merge="true"]').click();
+    await page.evaluate(({ hash, files }) => {
+      window.__send({
+        type: 'mergeFiles',
+        repoRoot: '/Users/idea/IdeaProjects/demo',
+        hash,
+        files,
+      });
+    }, { hash: '1'.repeat(40), files: historyMergeFilesFixture() });
+    await page.waitForTimeout(120);
+  }
+  await page.screenshot({ path: path.join(outDir, `${name}.png`) });
+  await browser.close();
+  if (errors.length) console.error(name, errors);
+}
+
+async function review(name, theme, locale) {
+  const { browser, page, errors } = await openHarness('merge', { width: 1200, height: 700, theme });
+  const state = { ...historyReviewFixture(), locale };
+  await page.evaluate((s) => window.__send({ type: 'init', state: s }), state);
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(outDir, `${name}.png`) });
+  await browser.close();
+  if (errors.length) console.error(name, errors);
+}
+
+await history('history-dark-en', 'dark', 'en', true);
+await history('history-dark-zh', 'dark', 'zh', true);
+await review('merge-review-dark-en', 'dark', 'en');
+await review('merge-review-dark-zh', 'dark', 'zh');
+
 console.log('docs screenshots done');

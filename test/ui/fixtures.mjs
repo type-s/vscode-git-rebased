@@ -7,7 +7,7 @@ export const CHROME_PATH =
   process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 export async function openHarness(pageName, options = {}) {
-  const { width = 1412, height = 810, theme = 'dark' } = options;
+  const { width = 1412, height = 810, theme = 'dark', state = undefined } = options;
   const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
   const context = await browser.newContext({
     viewport: { width, height },
@@ -26,9 +26,9 @@ export async function openHarness(pageName, options = {}) {
       console.error('[console.error]', message.text());
     }
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((initialState) => {
     window.__posted = [];
-    window.__state = undefined;
+    window.__state = initialState;
     window.acquireVsCodeApi = () => ({
       postMessage(message) {
         window.__posted.push(message);
@@ -42,7 +42,7 @@ export async function openHarness(pageName, options = {}) {
       },
     });
     window.__send = (message) => window.postMessage(message, '*');
-  });
+  }, state);
   await page.goto('file://' + path.join(rootDir, 'test/harness', `${pageName}.html`));
   await page.evaluate((t) => {
     document.body.className = t === 'light' ? 'vscode-light' : 'vscode-dark';
@@ -426,5 +426,150 @@ export function gitViewNoRepoFixture() {
     activeRepoRoot: undefined,
     active: undefined,
     pullStrategy: 'merge',
+  };
+}
+
+export function historyFixture() {
+  const merge = '1'.repeat(40);
+  const p1 = '2'.repeat(40);
+  const p2 = '3'.repeat(40);
+  const root = '4'.repeat(40);
+  return {
+    repos: [
+      { root: '/Users/idea/IdeaProjects/demo', name: 'demo' },
+      { root: '/Users/idea/IdeaProjects/intellij-platform', name: 'intellij-platform' },
+    ],
+    activeRepoRoot: '/Users/idea/IdeaProjects/demo',
+    active: {
+      root: '/Users/idea/IdeaProjects/demo',
+      name: 'demo',
+      branch: 'feature/git-sidebar',
+      detached: false,
+      hasHead: true,
+      hasMore: true,
+      commits: [
+        {
+          hash: merge,
+          shortHash: '1111111',
+          parents: [p1, p2],
+          author: 'Allen Yang',
+          date: '2026-12-18T10:00:00+08:00',
+          subject: 'Merge branch feature/merge-work into main',
+          refs: ['HEAD -> main', 'origin/main'],
+        },
+        {
+          hash: p1,
+          shortHash: '2222222',
+          parents: [root],
+          author: 'Jane Doe',
+          date: '2026-12-17T09:00:00+08:00',
+          subject: 'feat: add conflict resolver',
+          refs: [],
+        },
+        {
+          hash: p2,
+          shortHash: '3333333',
+          parents: [root],
+          author: 'Bob',
+          date: '2026-12-16T08:00:00+08:00',
+          subject: 'fix: tune merge engine',
+          refs: ['tag: v1.0'],
+        },
+        {
+          hash: root,
+          shortHash: '4444444',
+          parents: [],
+          author: 'Allen Yang',
+          date: '2026-12-15T07:00:00+08:00',
+          subject: 'chore: base commit',
+          refs: [],
+        },
+      ],
+    },
+  };
+}
+
+export function historyMergeFilesFixture() {
+  return [
+    { path: 'src/app.ts', name: 'app.ts', directory: 'src', status: 'modified' },
+    { path: 'docs/guide.md', name: 'guide.md', directory: 'docs', status: 'added' },
+  ];
+}
+
+export function historyEmptyFixture() {
+  return {
+    repos: [{ root: '/Users/idea/IdeaProjects/demo', name: 'demo' }],
+    activeRepoRoot: '/Users/idea/IdeaProjects/demo',
+    active: {
+      root: '/Users/idea/IdeaProjects/demo',
+      name: 'demo',
+      branch: 'main',
+      detached: false,
+      hasHead: false,
+      hasMore: false,
+      commits: [],
+    },
+  };
+}
+
+export function historyNoRepoFixture() {
+  return {
+    repos: [],
+    activeRepoRoot: undefined,
+    active: undefined,
+  };
+}
+
+export function historyReviewFixture() {
+  return {
+    locale: 'en',
+    repoRoot: '/Users/idea/IdeaProjects/demo',
+    path: 'src/app.ts',
+    absolutePath: '/Users/idea/IdeaProjects/demo/src/app.ts',
+    mode: 'review',
+    review: {
+      commit: '1'.repeat(40),
+      shortHash: '1111111',
+      subject: 'Merge branch feature/merge-work into main',
+      parents: ['2'.repeat(40), '3'.repeat(40)],
+    },
+    operation: {
+      kind: 'merge',
+      summary: { type: 'merge', ours: '2222222', theirs: '3333333' },
+      leftLabel: '2222222',
+      rightLabel: '3333333',
+      currentBranch: '',
+      canAbort: false,
+    },
+    binary: false,
+    leftText: 'const value = "main";\nexport function run() {\n  return value;\n}',
+    rightText: 'const value = "feature";\nexport function run() {\n  return value;\n}',
+    baseText: 'const value = "resolved";\nexport function run() {\n  return value;\n}',
+    leftInfo: {
+      label: '2222222',
+      ref: '2'.repeat(40),
+      commit: '2222222',
+      author: 'Jane Doe',
+      date: '2026-12-17T09:00:00+08:00',
+      subject: 'feat: add conflict resolver',
+    },
+    rightInfo: {
+      label: '3333333',
+      ref: '3'.repeat(40),
+      commit: '3333333',
+      author: 'Bob',
+      date: '2026-12-16T08:00:00+08:00',
+      subject: 'fix: tune merge engine',
+    },
+    leftStatus: 'modified',
+    rightStatus: 'modified',
+    totalConflicts: 0,
+    totalChanges: 0,
+    options: {
+      autoApplyNonConflicting: false,
+      collapseUnchangedFragments: true,
+      synchronizeScrolling: true,
+      tabSize: 2,
+    },
   };
 }

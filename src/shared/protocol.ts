@@ -67,6 +67,13 @@ export interface MergeOptions {
   tabSize: number;
 }
 
+export interface MergeReviewInfo {
+  commit: string;
+  shortHash: string;
+  subject: string;
+  parents: string[];
+}
+
 export interface MergeInitState {
   locale: Locale;
   repoRoot: string;
@@ -85,6 +92,9 @@ export interface MergeInitState {
   totalChanges: number;
   savedState?: SavedMergeState;
   options: MergeOptions;
+  /** `review` is a read-only three-pane view of a historical merge commit file. */
+  mode?: 'resolve' | 'review';
+  review?: MergeReviewInfo;
 }
 
 export interface BlameInfo {
@@ -136,7 +146,8 @@ export type MergeToHost =
       requestId: number;
       line: number;
       side: SideName;
-    };
+    }
+  | { type: 'close' };
 
 // ---------------------------------------------------------------------------
 // Host -> Webview messages
@@ -303,6 +314,66 @@ export type GitViewToHost =
   | { type: 'resolveConflicts'; repoRoot: string }
   | { type: 'manageRemotes' }
   | { type: 'setPullStrategy'; strategy: PullStrategy };
+
+// ---------------------------------------------------------------------------
+// Git history view
+// ---------------------------------------------------------------------------
+
+export type HistoryFileStatus = 'modified' | 'added' | 'deleted' | 'renamed';
+
+export interface HistoryCommitInfo {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  refs: string[];
+}
+
+export interface HistoryMergeFileInfo {
+  path: string;
+  name: string;
+  directory: string;
+  status: HistoryFileStatus;
+}
+
+export interface HistoryActiveRepo {
+  root: string;
+  name: string;
+  branch: string;
+  detached: boolean;
+  hasHead: boolean;
+  commits: HistoryCommitInfo[];
+  hasMore: boolean;
+}
+
+export interface HistoryState {
+  repos: GitViewRepoRef[];
+  activeRepoRoot?: string;
+  active?: HistoryActiveRepo;
+}
+
+export type HistoryToHost =
+  | { type: 'ready' }
+  | { type: 'refresh' }
+  | { type: 'selectRepo'; root: string }
+  | { type: 'loadMore' }
+  | { type: 'loadMergeFiles'; repoRoot: string; hash: string }
+  | { type: 'openMergeReview'; repoRoot: string; hash: string; path: string };
+
+export type HistoryToWebview =
+  | { type: 'init'; locale: Locale; state: HistoryState }
+  | { type: 'update'; state: HistoryState }
+  | { type: 'locale'; locale: Locale }
+  | {
+      type: 'mergeFiles';
+      repoRoot: string;
+      hash: string;
+      files?: HistoryMergeFileInfo[];
+      error?: string;
+    }
+  | { type: 'notice'; notice: Notice };
 
 export interface GitViewOperationResult {
   requestId: number;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { openHarness as rawOpenHarness, conflictFixture, mergeFixture, remotesFixture, remotesNoOriginFixture, remotesMultiRepoFixture } from '../test/ui/fixtures.mjs';
 import { runGitViewTests } from '../test/ui/gitview-ui-tests.mjs';
+import { runHistoryTests } from '../test/ui/history-ui-tests.mjs';
 
 const openBrowsers = [];
 async function openHarness(...args) {
@@ -972,6 +973,12 @@ await test('remotes: chinese locale and host notices', async () => {
 // ---------------------------------------------------------------------------
 
 await runGitViewTests({ test, openHarness, send, posted, clearPosted });
+
+// ---------------------------------------------------------------------------
+// Git history view and merge review
+// ---------------------------------------------------------------------------
+
+await runHistoryTests({ test, openHarness, send, posted, clearPosted });
 
 console.log('\nAll UI smoke tests finished.');
 process.exit(results.some((r) => !r.ok) ? 1 : 0);

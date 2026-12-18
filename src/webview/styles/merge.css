@@ -798,3 +798,35 @@ body.vscode-light .header-side .show-details {
     grid-template-columns: 1fr;
   }
 }
+
+/* ----------------------------------------------------------------------- */
+/* Read-only merge review mode (historical merge commits)                  */
+/* ----------------------------------------------------------------------- */
+
+.merge-app.review-mode {
+  --controls-w: 0px;
+  --gutter-left-w: 74px;
+  --gutter-right-w: 36px;
+}
+
+.merge-app.review-mode .g-controls {
+  display: none;
+}
+
+.merge-app.review-mode .result-code,
+.merge-app.review-mode .result-code .result-cell {
+  cursor: default;
+}
+
+.merge-app.review-mode .result-code .collapsed-cell {
+  cursor: pointer;
+}
+
+.review-commit {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-muted);
+  font-size: 12.5px;
+}

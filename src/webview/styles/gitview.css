@@ -352,8 +352,40 @@ body.vscode-light .gv-track-chip.ahead {
   height: 16px;
 }
 
-.gv-changes-toolbar .icon-btn:first-child {
+.gv-changes-toolbar > .icon-btn:first-child {
   margin-right: auto;
+}
+
+.gv-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--jb-border-soft);
+  flex: none;
+}
+
+.gv-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+
+.gv-changes-toolbar .gv-view-toggle .icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+
+.gv-changes-toolbar .gv-view-toggle .icon-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.gv-changes-toolbar .gv-view-toggle .icon-btn.toggle-active,
+.gv-changes-toolbar .gv-view-toggle .icon-btn.toggle-active:hover:not(:disabled) {
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent);
 }
 
 .gv-tree {
@@ -391,7 +423,8 @@ body.vscode-light .gv-track-chip.ahead {
   cursor: default;
 }
 
-.gv-group-chevron {
+.gv-group-chevron,
+.gv-folder-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -406,13 +439,16 @@ body.vscode-light .gv-track-chip.ahead {
   flex: none;
 }
 
-.gv-group-chevron:hover {
+.gv-group-chevron:hover,
+.gv-folder-chevron:hover {
   background: var(--jb-hover);
   color: var(--jb-fg-strong);
 }
 
 .gv-group-chevron .icon-wrap,
-.gv-group-chevron .icon {
+.gv-group-chevron .icon,
+.gv-folder-chevron .icon-wrap,
+.gv-folder-chevron .icon {
   width: 14px;
   height: 14px;
 }
@@ -537,6 +573,44 @@ body.vscode-light .gv-track-chip.ahead {
 
 .gv-row.conflict-row {
   cursor: pointer;
+}
+
+/* File tree rows (flat/tree display modes) */
+.gv-row.gv-tree-row {
+  gap: 4px;
+  padding-left: calc(4px + var(--gv-depth, 0) * 14px);
+}
+
+.gv-tree-spacer {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.gv-row.folder-row {
+  cursor: pointer;
+}
+
+.gv-folder-icon,
+.gv-folder-icon .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--jb-muted);
+}
+
+.gv-row.folder-row:hover .gv-folder-icon {
+  color: var(--jb-fg-strong);
+}
+
+.gv-folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-fg-strong);
+  font-size: 12.5px;
 }
 
 .gv-row .gv-check {

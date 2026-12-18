@@ -77,16 +77,16 @@ interface ShellEls {
   summary: HTMLSpanElement;
   prevBtn: HTMLButtonElement;
   nextBtn: HTMLButtonElement;
-  applyLeftBtn: HTMLButtonElement;
-  applyAllBtn: HTMLButtonElement;
-  applyRightBtn: HTMLButtonElement;
-  resolveSimpleBtn: HTMLButtonElement;
+  applyLeftBtn?: HTMLButtonElement;
+  applyAllBtn?: HTMLButtonElement;
+  applyRightBtn?: HTMLButtonElement;
+  resolveSimpleBtn?: HTMLButtonElement;
   collapseBtn: HTMLButtonElement;
   settingsBtn: HTMLButtonElement;
-  acceptLeftBtn: HTMLButtonElement;
-  acceptRightBtn: HTMLButtonElement;
-  saveBtn: HTMLButtonElement;
-  applyBtn: HTMLButtonElement;
+  acceptLeftBtn?: HTMLButtonElement;
+  acceptRightBtn?: HTMLButtonElement;
+  saveBtn?: HTMLButtonElement;
+  applyBtn?: HTMLButtonElement;
 }
 
 interface BinaryEls {
@@ -131,6 +131,7 @@ class MergeApp {
   private t: Translator = createTranslator('en');
   private init: MergeInitState | null = null;
   private doc: MergeDocument | null = null;
+  private isReview = false;
 
   private collapse = true;
   private syncScroll = true;
@@ -190,6 +191,7 @@ class MergeApp {
     this.composing = false;
     this.pendingBlame = null;
     this.binarySelection = null;
+    this.isReview = state.mode === 'review';
     this.doc = null;
     this.els = null;
     this.binaryEls = null;
@@ -203,8 +205,9 @@ class MergeApp {
     const rightLines = splitTextLines(state.rightText);
     const doc = new MergeDocument(baseLines, leftLines, rightLines, {
       autoApplyNonConflicting: state.options.autoApplyNonConflicting,
+      reviewResultFromBase: this.isReview,
     });
-    if (state.savedState) {
+    if (state.savedState && !this.isReview) {
       doc.restore(state.savedState);
     }
     this.doc = doc;
@@ -225,6 +228,12 @@ class MergeApp {
     }
     if (!this.doc || !this.els) {
       this.buildUi();
+      return;
+    }
+    if (this.isReview) {
+      const scroll = this.captureScrollState();
+      this.buildUi();
+      this.renderAll(null, { scroll });
       return;
     }
     this.syncActiveCellFromDom();
@@ -269,6 +278,10 @@ class MergeApp {
 
   private buildBinaryShell(): void {
     const init = this.init!;
+    if (this.isReview) {
+      this.buildBinaryReviewShell(init);
+      return;
+    }
     closePopover();
     clear(this.root);
     const app = h('div', 'app merge-app binary-app');
@@ -332,6 +345,42 @@ class MergeApp {
     this.updateBinaryChrome();
   }
 
+  private buildBinaryReviewShell(init: MergeInitState): void {
+    closePopover();
+    clear(this.root);
+    const app = h('div', 'app merge-app binary-app review-mode');
+    app.append(this.windowTitle(this.tr('merge.review.title', { path: init.path })));
+    const body = h('div', 'binary-body');
+    const card = h('div', 'binary-card');
+    card.append(icon('warning', 'binary-icon warning'));
+    card.append(h('h2', 'binary-title', this.tr('merge.review.binaryTitle')));
+    card.append(h('p', 'binary-text', this.tr('merge.review.binaryBody')));
+    body.append(card);
+    app.append(body);
+    const footer = h('div', 'merge-footer');
+    const footerLeft = h('div', 'footer-left');
+    if (init.review) {
+      footerLeft.append(this.reviewCommitSummary(init.review.shortHash, init.review.subject, init.review.commit));
+    }
+    footer.append(footerLeft, h('div', 'spacer'));
+    footer.append(
+      button('btn-secondary', this.tr('merge.review.close'), {
+        id: 'merge-close',
+        onClick: () => postToHost({ type: 'close' }),
+      }),
+    );
+    app.append(footer);
+    this.root.append(app);
+    this.els = null;
+    this.binaryEls = null;
+  }
+
+  private reviewCommitSummary(shortHash: string, subject: string, commit: string): HTMLSpanElement {
+    const info = h('span', 'review-commit', `${shortHash} · ${subject}`);
+    info.title = `${commit} ${subject}`;
+    return info;
+  }
+
   private updateBinaryChrome(): void {
     const els = this.binaryEls;
     if (!els) {
@@ -386,10 +435,13 @@ class MergeApp {
 
   private buildTextShell(): void {
     const init = this.init!;
+    const review = this.isReview;
     closePopover();
     clear(this.root);
-    const app = h('div', 'app merge-app');
-    const title = this.windowTitle(this.tr('merge.title', { path: init.absolutePath }));
+    const app = h('div', `app merge-app${review ? ' review-mode' : ''}`);
+    const title = this.windowTitle(
+      this.tr(review ? 'merge.review.title' : 'merge.title', { path: init.absolutePath }),
+    );
     app.append(title);
 
     const main = h('div', 'merge-main');
@@ -399,39 +451,49 @@ class MergeApp {
     const prevBtn = iconButton('arrow-up', this.tr('merge.nav.prev'), () => this.navigateBlock(-1));
     const nextBtn = iconButton('arrow-down', this.tr('merge.nav.next'), () => this.navigateBlock(1));
     toolbar.append(prevBtn, nextBtn, h('span', 'toolbar-sep'));
-    const applyIcon = icon('apply', 'toolbar-leading-icon');
-    toolbar.append(applyIcon);
-    toolbar.append(h('span', 'toolbar-label', this.tr('merge.applyLabel')));
-    const applyLeftBtn = this.linkButton(
-      'double-right',
-      this.tr('merge.applyLeft'),
-      this.tr('merge.tip.applyLeft'),
-      () => this.applyNonConflicting('left'),
-      'apply-left',
-    );
-    const applyAllBtn = this.linkButton(
-      'double-all',
-      this.tr('merge.applyAll'),
-      this.tr('merge.tip.applyAll'),
-      () => this.applyNonConflicting('all'),
-      'apply-all',
-    );
-    const applyRightBtn = this.linkButton(
-      'double-left',
-      this.tr('merge.applyRight'),
-      this.tr('merge.tip.applyRight'),
-      () => this.applyNonConflicting('right'),
-      'apply-right',
-    );
-    toolbar.append(applyLeftBtn, applyAllBtn, applyRightBtn);
-    const resolveSimpleBtn = iconButton(
-      'wand',
-      this.tr('merge.tip.resolveSimple'),
-      () => this.resolveAllSimple(),
-      'magic-btn',
-    );
-    resolveSimpleBtn.id = 'magic-btn';
-    toolbar.append(resolveSimpleBtn, h('span', 'toolbar-sep'));
+    let applyLeftBtn: HTMLButtonElement | undefined;
+    let applyAllBtn: HTMLButtonElement | undefined;
+    let applyRightBtn: HTMLButtonElement | undefined;
+    let resolveSimpleBtn: HTMLButtonElement | undefined;
+    if (review) {
+      toolbar.append(icon('merge', 'toolbar-leading-icon'));
+      toolbar.append(h('span', 'toolbar-label', this.tr('merge.review.label')));
+      toolbar.append(h('span', 'toolbar-sep'));
+    } else {
+      const applyIcon = icon('apply', 'toolbar-leading-icon');
+      toolbar.append(applyIcon);
+      toolbar.append(h('span', 'toolbar-label', this.tr('merge.applyLabel')));
+      applyLeftBtn = this.linkButton(
+        'double-right',
+        this.tr('merge.applyLeft'),
+        this.tr('merge.tip.applyLeft'),
+        () => this.applyNonConflicting('left'),
+        'apply-left',
+      );
+      applyAllBtn = this.linkButton(
+        'double-all',
+        this.tr('merge.applyAll'),
+        this.tr('merge.tip.applyAll'),
+        () => this.applyNonConflicting('all'),
+        'apply-all',
+      );
+      applyRightBtn = this.linkButton(
+        'double-left',
+        this.tr('merge.applyRight'),
+        this.tr('merge.tip.applyRight'),
+        () => this.applyNonConflicting('right'),
+        'apply-right',
+      );
+      toolbar.append(applyLeftBtn, applyAllBtn, applyRightBtn);
+      resolveSimpleBtn = iconButton(
+        'wand',
+        this.tr('merge.tip.resolveSimple'),
+        () => this.resolveAllSimple(),
+        'magic-btn',
+      );
+      resolveSimpleBtn.id = 'magic-btn';
+      toolbar.append(resolveSimpleBtn, h('span', 'toolbar-sep'));
+    }
     const collapseBtn = iconButton(
       'collapse',
       this.tr('merge.tip.collapse'),
@@ -470,13 +532,18 @@ class MergeApp {
     gutterRight.id = 'gutter-right';
     const centerCode = h('div', 'pane-code result-code');
     centerCode.id = 'center-code';
-    centerCode.contentEditable = 'true';
+    centerCode.contentEditable = review ? 'false' : 'true';
     centerCode.spellcheck = false;
     centerCode.setAttribute('autocapitalize', 'off');
     centerCode.setAttribute('autocomplete', 'off');
-    centerCode.setAttribute('role', 'textbox');
-    centerCode.setAttribute('aria-multiline', 'true');
-    centerCode.setAttribute('aria-label', this.tr('merge.result'));
+    if (review) {
+      centerCode.setAttribute('role', 'region');
+      centerCode.setAttribute('aria-label', this.tr('merge.review.result'));
+    } else {
+      centerCode.setAttribute('role', 'textbox');
+      centerCode.setAttribute('aria-multiline', 'true');
+      centerCode.setAttribute('aria-label', this.tr('merge.result'));
+    }
     centerInner.append(gutterLeft, centerCode, gutterRight);
     centerScroll.append(centerInner);
     work.append(leftPane, centerScroll, rightPane);
@@ -484,26 +551,46 @@ class MergeApp {
 
     // ---- Footer ----
     const footer = h('div', 'merge-footer');
-    const acceptLeftBtn = button('btn-secondary', this.tr('merge.acceptLeft'), {
-      id: 'accept-left',
-      onClick: () => this.acceptAllConflicts('left'),
-    });
-    const acceptRightBtn = button('btn-secondary', this.tr('merge.acceptRight'), {
-      id: 'accept-right',
-      onClick: () => this.acceptAllConflicts('right'),
-    });
-    const footerLeft = h('div', 'footer-left');
-    footerLeft.append(acceptLeftBtn, acceptRightBtn);
-    footer.append(footerLeft, h('div', 'spacer'));
-    const saveBtn = button('btn-secondary', this.tr('merge.saveAndClose'), {
-      id: 'merge-save',
-      onClick: () => this.saveAndClose(),
-    });
-    const applyBtn = button('btn-primary', this.tr('merge.applyChanges'), {
-      id: 'merge-apply',
-      onClick: () => this.applyChanges(),
-    });
-    footer.append(saveBtn, applyBtn);
+    let acceptLeftBtn: HTMLButtonElement | undefined;
+    let acceptRightBtn: HTMLButtonElement | undefined;
+    let saveBtn: HTMLButtonElement | undefined;
+    let applyBtn: HTMLButtonElement | undefined;
+    if (review) {
+      const footerLeft = h('div', 'footer-left');
+      if (init.review) {
+        footerLeft.append(
+          this.reviewCommitSummary(init.review.shortHash, init.review.subject, init.review.commit),
+        );
+      }
+      footer.append(footerLeft, h('div', 'spacer'));
+      footer.append(
+        button('btn-secondary', this.tr('merge.review.close'), {
+          id: 'merge-close',
+          onClick: () => postToHost({ type: 'close' }),
+        }),
+      );
+    } else {
+      acceptLeftBtn = button('btn-secondary', this.tr('merge.acceptLeft'), {
+        id: 'accept-left',
+        onClick: () => this.acceptAllConflicts('left'),
+      });
+      acceptRightBtn = button('btn-secondary', this.tr('merge.acceptRight'), {
+        id: 'accept-right',
+        onClick: () => this.acceptAllConflicts('right'),
+      });
+      const footerLeft = h('div', 'footer-left');
+      footerLeft.append(acceptLeftBtn, acceptRightBtn);
+      footer.append(footerLeft, h('div', 'spacer'));
+      saveBtn = button('btn-secondary', this.tr('merge.saveAndClose'), {
+        id: 'merge-save',
+        onClick: () => this.saveAndClose(),
+      });
+      applyBtn = button('btn-primary', this.tr('merge.applyChanges'), {
+        id: 'merge-apply',
+        onClick: () => this.applyChanges(),
+      });
+      footer.append(saveBtn, applyBtn);
+    }
     main.append(footer);
 
     app.append(main);
@@ -534,7 +621,7 @@ class MergeApp {
       settingsBtn,
       acceptLeftBtn,
       acceptRightBtn,
-      saveBtn,
+      saveBtn: saveBtn,
       applyBtn,
     };
     this.els = els;
@@ -551,11 +638,18 @@ class MergeApp {
       const info = side === 'left' ? init.leftInfo : init.rightInfo;
       const changes = h('div', 'changes-from');
       changes.append(icon('lock', 'lock-icon'));
-      changes.append(h('span', 'changes-from-label', this.tr('merge.changesFrom')));
-      changes.append(h('strong', 'changes-from-branch', info.label || 'HEAD'));
-      const suffix = this.tr('merge.changesFromSuffix');
-      if (suffix) {
-        changes.append(h('span', 'changes-from-label', suffix));
+      if (this.isReview) {
+        const parentKey =
+          side === 'left' ? 'merge.review.leftParent' : 'merge.review.rightParent';
+        changes.append(h('span', 'changes-from-label', this.tr(parentKey)));
+        changes.append(h('strong', 'changes-from-branch', info.label || 'HEAD'));
+      } else {
+        changes.append(h('span', 'changes-from-label', this.tr('merge.changesFrom')));
+        changes.append(h('strong', 'changes-from-branch', info.label || 'HEAD'));
+        const suffix = this.tr('merge.changesFromSuffix');
+        if (suffix) {
+          changes.append(h('span', 'changes-from-label', suffix));
+        }
       }
       const detailsBtn = h('button', 'link-btn show-details');
       detailsBtn.type = 'button';
@@ -569,7 +663,13 @@ class MergeApp {
     };
     header.append(makeSide('left'));
     const center = h('div', 'header-center');
-    center.append(h('strong', 'result-title', this.tr('merge.result')));
+    center.append(
+      h(
+        'strong',
+        'result-title',
+        this.tr(this.isReview ? 'merge.review.result' : 'merge.result'),
+      ),
+    );
     center.append(h('span', 'result-path', init.path));
     header.append(center);
     header.append(makeSide('right'));
@@ -604,39 +704,41 @@ class MergeApp {
     els.leftPane.addEventListener('wheel', forwardWheel, { passive: false });
     els.rightPane.addEventListener('wheel', forwardWheel, { passive: false });
 
-    // Gutter control delegation.
-    const onGutterClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      const btn = target?.closest<HTMLButtonElement>('button.g-btn');
-      if (!btn) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      const blockId = Number(btn.dataset.blockId);
-      const side = btn.dataset.side as SideName;
-      const action = btn.dataset.action as 'accept' | 'ignore';
-      this.onControlClick(blockId, side, action);
-    };
-    els.gutterLeft.addEventListener('click', onGutterClick);
-    els.gutterRight.addEventListener('click', onGutterClick);
+    if (!this.isReview) {
+      // Gutter control delegation.
+      const onGutterClick = (event: MouseEvent) => {
+        const target = event.target as HTMLElement | null;
+        const btn = target?.closest<HTMLButtonElement>('button.g-btn');
+        if (!btn) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        const blockId = Number(btn.dataset.blockId);
+        const side = btn.dataset.side as SideName;
+        const action = btn.dataset.action as 'accept' | 'ignore';
+        this.onControlClick(blockId, side, action);
+      };
+      els.gutterLeft.addEventListener('click', onGutterClick);
+      els.gutterRight.addEventListener('click', onGutterClick);
 
-    // Center code events.
-    els.centerCode.addEventListener('beforeinput', (event) => this.onBeforeInput(event));
-    els.centerCode.addEventListener('input', () => this.onEditorInput());
-    els.centerCode.addEventListener('compositionstart', () => {
-      this.composing = true;
-      this.pushUndo(false);
-    });
-    els.centerCode.addEventListener('compositionend', () => {
-      this.composing = false;
-      this.onEditorInput();
-    });
-    els.centerCode.addEventListener('keydown', (event) => this.onEditorKeyDown(event));
-    els.centerCode.addEventListener('copy', (event) => this.onCopy(event, false));
-    els.centerCode.addEventListener('cut', (event) => this.onCopy(event, true));
-    els.centerCode.addEventListener('paste', (event) => this.onPaste(event));
-    els.centerCode.addEventListener('contextmenu', (event) => this.onContextMenu(event));
+      // Center code editing events.
+      els.centerCode.addEventListener('beforeinput', (event) => this.onBeforeInput(event));
+      els.centerCode.addEventListener('input', () => this.onEditorInput());
+      els.centerCode.addEventListener('compositionstart', () => {
+        this.composing = true;
+        this.pushUndo(false);
+      });
+      els.centerCode.addEventListener('compositionend', () => {
+        this.composing = false;
+        this.onEditorInput();
+      });
+      els.centerCode.addEventListener('keydown', (event) => this.onEditorKeyDown(event));
+      els.centerCode.addEventListener('copy', (event) => this.onCopy(event, false));
+      els.centerCode.addEventListener('cut', (event) => this.onCopy(event, true));
+      els.centerCode.addEventListener('paste', (event) => this.onPaste(event));
+      els.centerCode.addEventListener('contextmenu', (event) => this.onContextMenu(event));
+    }
     els.centerCode.addEventListener('click', (event) => {
       const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(
         '.collapsed-cell[data-run-key]',
@@ -717,6 +819,16 @@ class MergeApp {
 
   private sideHighlightClass(block: MergeBlock | undefined, side: SideName): string {
     if (!block) return '';
+    if (this.isReview) {
+      const has = side === 'left' ? block.hasLeft : block.hasRight;
+      if (!has) return '';
+      const len = (side === 'left' ? block.leftLines : block.rightLines).length;
+      if (block.baseLines.length === 0) {
+        return len > 0 ? 'hl-added' : '';
+      }
+      if (len === 0) return '';
+      return 'hl-modified';
+    }
     if (block.type === 'conflict' || block.type === 'simple') {
       return 'hl-conflict';
     }
@@ -731,6 +843,9 @@ class MergeApp {
   }
 
   private resultHighlightClass(block: MergeBlock): string {
+    if (this.isReview) {
+      return block.hasLeft && block.hasRight ? 'hl-resolved' : '';
+    }
     if (block.manual) {
       return 'hl-manual';
     }
@@ -1005,7 +1120,7 @@ class MergeApp {
     } else {
       const classes = this.resultCellClasses(unit, block);
       const cell = h('div', classes.join(' '));
-      cell.contentEditable = 'true';
+      cell.contentEditable = this.isReview ? 'false' : 'true';
       cell.dataset.unitIndex = String(row.unitIndex);
       cell.dataset.lineIndex = String(row.rowInUnit);
       cell.dataset.unitId = String(unit.id);
@@ -1025,7 +1140,7 @@ class MergeApp {
       row.kind === 'block' && block ? this.resultHighlightClass(block) : '';
     const gl = h('div', `g-row g-left${gutterHl ? ` ${gutterHl}` : ''}`);
     const glControls = h('span', 'g-controls g-controls-left');
-    if (row.kind === 'block' && row.isFirstRowOfUnit && block && block.hasLeft) {
+    if (!this.isReview && row.kind === 'block' && row.isFirstRowOfUnit && block && block.hasLeft) {
       glControls.append(
         this.makeControlButton(block, 'left', 'ignore'),
         this.makeControlButton(block, 'left', 'accept'),
@@ -1042,7 +1157,7 @@ class MergeApp {
     const gr = h('div', `g-row g-right${gutterHl ? ` ${gutterHl}` : ''}`);
     gr.append(h('span', 'g-num g-num-src', row.rightLineNumber !== undefined ? String(row.rightLineNumber) : ''));
     const grControls = h('span', 'g-controls g-controls-right');
-    if (row.kind === 'block' && row.isFirstRowOfUnit && block && block.hasRight) {
+    if (!this.isReview && row.kind === 'block' && row.isFirstRowOfUnit && block && block.hasRight) {
       grControls.append(
         this.makeControlButton(block, 'right', 'accept'),
         this.makeControlButton(block, 'right', 'ignore'),
@@ -1056,6 +1171,14 @@ class MergeApp {
     const doc = this.doc;
     const els = this.els;
     if (!doc || !els) return;
+    const blocks = doc.blocks;
+    if (this.isReview) {
+      els.summary.textContent = this.tr('merge.review.readOnly');
+      els.prevBtn.disabled = blocks.length === 0;
+      els.nextBtn.disabled = blocks.length === 0;
+      els.collapseBtn.classList.toggle('toggle-active', this.collapse);
+      return;
+    }
     const s = doc.summarize();
     const remaining = Math.max(0, s.conflicts - s.resolvedConflicts);
     const changesText = this.tc('merge.summary.changes', s.changes);
@@ -1065,7 +1188,6 @@ class MergeApp {
       conflicts: conflictsText,
     });
 
-    const blocks = doc.blocks;
     const hasLeftApply = blocks.some(
       (b) => b.type === 'left' && !b.manual && b.leftChoice !== 'accepted',
     );
@@ -1078,24 +1200,28 @@ class MergeApp {
         !b.manual &&
         !(b.leftChoice === 'accepted' && b.rightChoice === 'accepted'),
     );
-    els.applyLeftBtn.disabled = !hasLeftApply;
-    els.applyRightBtn.disabled = !hasRightApply;
-    els.applyAllBtn.disabled = !(hasLeftApply || hasRightApply || hasIdenticalApply);
+    if (els.applyLeftBtn) els.applyLeftBtn.disabled = !hasLeftApply;
+    if (els.applyRightBtn) els.applyRightBtn.disabled = !hasRightApply;
+    if (els.applyAllBtn) {
+      els.applyAllBtn.disabled = !(hasLeftApply || hasRightApply || hasIdenticalApply);
+    }
 
     const simpleAvailable = blocks.some((b) => b.type === 'simple' && !isBlockResolved(b));
-    els.resolveSimpleBtn.disabled = !simpleAvailable;
-    els.resolveSimpleBtn.title = this.tr(
-      simpleAvailable ? 'merge.tip.resolveSimple' : 'merge.tip.resolveSimpleNone',
-    );
-    els.resolveSimpleBtn.classList.toggle('magic-available', simpleAvailable);
+    if (els.resolveSimpleBtn) {
+      els.resolveSimpleBtn.disabled = !simpleAvailable;
+      els.resolveSimpleBtn.title = this.tr(
+        simpleAvailable ? 'merge.tip.resolveSimple' : 'merge.tip.resolveSimpleNone',
+      );
+      els.resolveSimpleBtn.classList.toggle('magic-available', simpleAvailable);
+    }
 
     els.prevBtn.disabled = blocks.length === 0;
     els.nextBtn.disabled = blocks.length === 0;
     els.collapseBtn.classList.toggle('toggle-active', this.collapse);
 
     const hasUnresolved = doc.hasUnresolvedConflicts();
-    els.acceptLeftBtn.disabled = !hasUnresolved;
-    els.acceptRightBtn.disabled = !hasUnresolved;
+    if (els.acceptLeftBtn) els.acceptLeftBtn.disabled = !hasUnresolved;
+    if (els.acceptRightBtn) els.acceptRightBtn.disabled = !hasUnresolved;
   }
 
   private updateGutterControlButtons(): void {
@@ -1297,7 +1423,7 @@ class MergeApp {
   // -------------------------------------------------------------------------
 
   private syncActiveCellFromDom(): { unitIndex: number; lineIndex: number; changed: boolean } | null {
-    if (!this.doc) return null;
+    if (!this.doc || this.isReview) return null;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return null;
     const cell = this.cellForNode(selection.anchorNode);
@@ -1318,7 +1444,7 @@ class MergeApp {
   }
 
   private onBeforeInput(event: InputEvent): void {
-    if (!this.doc || this.composing) return;
+    if (!this.doc || this.composing || this.isReview) return;
     const type = event.inputType;
     // Native typing over a selection that spans several result rows cannot be
     // synchronised cell by cell, so handle it through the merge document.
@@ -1361,6 +1487,7 @@ class MergeApp {
   }
 
   private onEditorInput(): void {
+    if (this.isReview) return;
     const res = this.syncActiveCellFromDom();
     if (!res || !res.changed) {
       return;
@@ -1388,7 +1515,7 @@ class MergeApp {
   }
 
   private onEditorKeyDown(event: KeyboardEvent): void {
-    if (!this.doc || event.isComposing || event.keyCode === 229) {
+    if (this.isReview || !this.doc || event.isComposing || event.keyCode === 229) {
       return;
     }
     const mod = event.metaKey || event.ctrlKey;
@@ -1526,6 +1653,10 @@ class MergeApp {
   private onPaste(event: ClipboardEvent): void {
     const doc = this.doc;
     if (!doc) return;
+    if (this.isReview) {
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
     const raw = event.clipboardData?.getData('text/plain') ?? '';
     const text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -1873,7 +2004,7 @@ class MergeApp {
 
   private onContextMenu(event: MouseEvent): void {
     const doc = this.doc;
-    if (!doc) return;
+    if (!doc || this.isReview) return;
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('.result-cell');
     if (!target || target.classList.contains('collapsed-cell')) {
       return;

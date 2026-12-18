@@ -1,0 +1,543 @@
+/* Git history view (commit list with merge-commit file drill-down) */
+
+.history-app {
+  height: 100%;
+  font-size: 13px;
+  color: var(--jb-fg);
+}
+
+/* --------------------------------------------------------------------------
+ * Header
+ * -------------------------------------------------------------------------- */
+
+.hist-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--jb-border-soft);
+  background: color-mix(in srgb, var(--jb-fg) 2%, var(--jb-bg));
+}
+
+.hist-header-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.hist-repo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 55%;
+  min-width: 0;
+  padding: 2px 4px 2px 6px;
+  margin-left: -6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--jb-fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hist-repo-btn:hover {
+  background: var(--jb-hover);
+}
+
+.hist-repo-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jb-fg-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.hist-chevron-sm .icon-wrap,
+.hist-chevron-sm .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--jb-muted);
+}
+
+.hist-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 60%;
+  min-width: 0;
+  padding: 2px 8px 2px 6px;
+  border-radius: 11px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-fg-strong);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.hist-branch-pill .icon-wrap,
+.hist-branch-pill .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--jb-accent);
+  flex: none;
+}
+
+.hist-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hist-sub-row {
+  display: flex;
+  align-items: center;
+  min-height: 18px;
+  font-size: 12px;
+  color: var(--jb-muted);
+}
+
+/* --------------------------------------------------------------------------
+ * Commit list
+ * -------------------------------------------------------------------------- */
+
+.hist-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0 10px;
+}
+
+.hist-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.hist-list::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.35));
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.hist-list::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.5));
+  background-clip: padding-box;
+}
+
+.hist-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 10px 6px 4px;
+  border-left: 2px solid transparent;
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+
+.hist-row.merge {
+  cursor: pointer;
+}
+
+.hist-row:hover {
+  background: var(--jb-hover);
+}
+
+.hist-row.merge.expanded {
+  background: color-mix(in srgb, var(--jb-fg) 5%, transparent);
+  border-left-color: var(--jb-accent);
+}
+
+.hist-row:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: -2px;
+}
+
+.hist-lead {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 38px;
+  padding-top: 2px;
+}
+
+.hist-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--jb-muted);
+}
+
+.hist-chevron .icon-wrap,
+.hist-chevron .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hist-chevron-empty {
+  visibility: hidden;
+}
+
+.hist-node {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--jb-muted);
+}
+
+.hist-node.merge {
+  color: var(--jb-accent);
+}
+
+.hist-node .icon-wrap,
+.hist-node .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.hist-node-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--jb-muted);
+  opacity: 0.75;
+}
+
+.hist-row:hover .hist-node-dot {
+  background: var(--jb-accent);
+  opacity: 1;
+}
+
+.hist-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hist-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hist-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-fg-strong);
+  font-size: 13px;
+}
+
+.hist-hash {
+  flex: none;
+  font-family: var(--jb-code-font);
+  font-size: 11px;
+  color: var(--jb-muted);
+}
+
+.hist-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--jb-muted);
+}
+
+.hist-author {
+  max-width: 45%;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-meta-sep {
+  flex: none;
+  opacity: 0.6;
+}
+
+.hist-date {
+  flex: none;
+  white-space: nowrap;
+}
+
+.hist-badge {
+  flex: none;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--jb-accent-soft);
+  color: var(--jb-accent);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.hist-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+  min-width: 0;
+}
+
+.hist-ref {
+  max-width: 100%;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--jb-fg) 8%, transparent);
+  color: var(--jb-fg);
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hist-ref.head {
+  background: var(--jb-accent-soft);
+  color: var(--jb-fg-strong);
+}
+
+/* --------------------------------------------------------------------------
+ * Files handled by an expanded merge commit
+ * -------------------------------------------------------------------------- */
+
+.hist-files {
+  margin: 0 8px 6px 42px;
+  padding: 4px 0;
+  border-left: 1px solid var(--jb-border-soft);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--jb-fg) 2%, transparent);
+}
+
+.hist-files-title {
+  padding: 2px 8px 4px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--jb-muted);
+}
+
+.hist-files-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 6px;
+  color: var(--jb-muted);
+  font-size: 12px;
+}
+
+.hist-files-state.error {
+  flex-wrap: wrap;
+  color: var(--jb-danger);
+}
+
+.hist-state-icon,
+.hist-state-icon .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--jb-warning);
+}
+
+.hist-files-error {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hist-retry {
+  flex: none;
+  padding: 1px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--jb-link);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hist-retry:hover {
+  background: var(--jb-hover);
+  text-decoration: underline;
+}
+
+.hist-files-state.empty {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 10px 6px;
+}
+
+.hist-files-empty-title {
+  color: var(--jb-fg);
+  font-size: 12px;
+}
+
+.hist-files-empty-hint {
+  color: var(--jb-muted);
+  font-size: 11.5px;
+}
+
+.hist-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--jb-fg-strong);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.hist-file-row:hover {
+  background: var(--jb-hover);
+}
+
+.hist-file-row:focus-visible {
+  outline: 2px solid var(--jb-accent);
+  outline-offset: -2px;
+}
+
+.hist-file-icon,
+.hist-file-icon .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.hist-file-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hist-file-dir {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-muted);
+  font-size: 11px;
+  direction: rtl;
+  text-align: left;
+}
+
+.hist-file-action,
+.hist-file-action .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-left: auto;
+  color: var(--jb-muted);
+  opacity: 0.55;
+}
+
+.hist-file-row:hover .hist-file-action {
+  color: var(--jb-accent);
+  opacity: 1;
+}
+
+.hist-spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid var(--jb-border);
+  border-top-color: var(--jb-accent);
+  border-radius: 50%;
+  animation: hist-spin 0.8s linear infinite;
+}
+
+@keyframes hist-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hist-load-more {
+  display: block;
+  margin: 8px auto 4px;
+  padding: 4px 12px;
+  border: 1px solid var(--jb-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--jb-fg);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hist-load-more:hover:not(:disabled) {
+  background: var(--jb-hover);
+}
+
+.hist-load-more:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------------
+ * Empty states
+ * -------------------------------------------------------------------------- */
+
+.hist-empty,
+.hist-empty-full {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--jb-muted);
+}
+
+.hist-empty-full {
+  flex: 1 1 auto;
+}
+
+.hist-empty-icon,
+.hist-empty-icon .icon {
+  width: 26px;
+  height: 26px;
+  color: var(--jb-muted);
+  opacity: 0.7;
+}
+
+.hist-empty-title {
+  color: var(--jb-fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hist-empty-hint {
+  max-width: 240px;
+  font-size: 12px;
+  line-height: 1.5;
+}

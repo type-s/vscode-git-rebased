@@ -18,6 +18,12 @@ import type {
 } from '../shared/protocol';
 import { formatOperationSummary } from '../shared/summary';
 import {
+  buildChangeTree,
+  collectTreeFiles,
+  type ChangeTreeFolder,
+  type ChangeTreeNode,
+} from '../core/changeTree';
+import {
   buildMenu,
   button,
   clear,
@@ -35,6 +41,9 @@ import {
 } from './common';
 import { type IconName } from './icons';
 
+type GitViewDisplayMode = 'flat' | 'tree';
+type ChangeGroupKey = 'conflicts' | 'changes' | 'unversioned';
+
 interface Draft {
   message: string;
   amend: boolean;
@@ -42,6 +51,7 @@ interface Draft {
   selectedPath: string | null;
   collapsedChanges: boolean;
   collapsedUnversioned: boolean;
+  collapsedDirs: Set<string>;
   amendBackup: string;
 }
 
@@ -52,7 +62,29 @@ interface StoredDraft {
   selectedPath: string | null;
   collapsedChanges: boolean;
   collapsedUnversioned: boolean;
+  collapsedDirs?: string[];
   amendBackup?: string;
+}
+
+interface StoredState {
+  drafts?: Record<string, StoredDraft>;
+  viewMode?: GitViewDisplayMode;
+}
+
+interface FolderCheckbox {
+  checked: boolean;
+  indeterminate: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+interface TreeRenderOptions {
+  groupKey: ChangeGroupKey;
+  kind: 'conflict' | 'file';
+  active: GitViewActiveRepo;
+  draft: Draft;
+  pending: PendingOperation | null;
+  locked: boolean;
 }
 
 type PendingKind = 'fetch' | 'pull' | 'push' | 'commit' | 'continue';
@@ -86,6 +118,7 @@ function defaultDraft(): Draft {
     selectedPath: null,
     collapsedChanges: false,
     collapsedUnversioned: false,
+    collapsedDirs: new Set<string>(),
     amendBackup: '',
   };
 }
@@ -110,6 +143,7 @@ class GitViewApp {
   private draftsLoaded = false;
   private pending: PendingOperation | null = null;
   private pendingFocus: FocusTarget | null = null;
+  private viewMode: GitViewDisplayMode = 'flat';
   private seq = 0;
 
   start(): void {
@@ -140,8 +174,14 @@ class GitViewApp {
       return;
     }
     this.draftsLoaded = true;
-    const saved = vscodeApi().getState<{ drafts?: Record<string, StoredDraft> }>();
-    if (!saved || !saved.drafts || typeof saved.drafts !== 'object') {
+    const saved = vscodeApi().getState<StoredState>();
+    if (!saved || typeof saved !== 'object') {
+      return;
+    }
+    if (saved.viewMode === 'tree' || saved.viewMode === 'flat') {
+      this.viewMode = saved.viewMode;
+    }
+    if (!saved.drafts || typeof saved.drafts !== 'object') {
       return;
     }
     for (const [root, stored] of Object.entries(saved.drafts)) {
@@ -153,12 +193,17 @@ class GitViewApp {
         selectedPath: typeof stored.selectedPath === 'string' ? stored.selectedPath : null,
         collapsedChanges: Boolean(stored.collapsedChanges),
         collapsedUnversioned: Boolean(stored.collapsedUnversioned),
+        collapsedDirs: new Set(
+          Array.isArray(stored.collapsedDirs)
+            ? stored.collapsedDirs.filter((value): value is string => typeof value === 'string')
+            : [],
+        ),
         amendBackup: typeof stored.amendBackup === 'string' ? stored.amendBackup : '',
       };
     }
   }
 
-  private saveDrafts(): void {
+  private saveState(): void {
     const out: Record<string, StoredDraft> = {};
     for (const [root, draft] of Object.entries(this.drafts)) {
       out[root] = {
@@ -168,10 +213,11 @@ class GitViewApp {
         selectedPath: draft.selectedPath,
         collapsedChanges: draft.collapsedChanges,
         collapsedUnversioned: draft.collapsedUnversioned,
+        collapsedDirs: [...draft.collapsedDirs],
         amendBackup: draft.amendBackup,
       };
     }
-    vscodeApi().setState({ drafts: out });
+    vscodeApi().setState({ drafts: out, viewMode: this.viewMode });
   }
 
   private draftFor(root: string): Draft {
@@ -303,7 +349,7 @@ class GitViewApp {
           draft.amendBackup = '';
           draft.unchecked.clear();
           draft.selectedPath = null;
-          this.saveDrafts();
+          this.saveState();
         }
       }
       if (!message.canceled) {
@@ -716,16 +762,37 @@ class GitViewApp {
         }
       },
     );
+    toolbar.append(h('span', 'gv-toolbar-sep'));
+    const viewToggle = h('div', 'gv-view-toggle');
+    const addModeButton = (
+      mode: GitViewDisplayMode,
+      iconName: IconName,
+      tipKey: MessageKey,
+      labelKey: MessageKey,
+      id: string,
+    ) => {
+      const btn = iconButton(iconName, this.tr(tipKey), () => this.setViewMode(mode));
+      btn.id = id;
+      btn.setAttribute('aria-label', this.tr(labelKey));
+      const active = this.viewMode === mode;
+      btn.classList.toggle('toggle-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      viewToggle.append(btn);
+    };
+    addModeButton('flat', 'list', 'gitview.tip.viewFlat', 'gitview.view.flat', 'gv-view-flat');
+    addModeButton('tree', 'tree', 'gitview.tip.viewTree', 'gitview.view.tree', 'gv-view-tree');
+    toolbar.append(viewToggle);
     addTool('gv-expand', 'expand', this.tr('gitview.toolbar.expand'), false, () => {
       draft.collapsedChanges = false;
       draft.collapsedUnversioned = false;
-      this.saveDrafts();
+      draft.collapsedDirs.clear();
+      this.saveState();
       this.render();
     });
     addTool('gv-collapse', 'collapse', this.tr('gitview.toolbar.collapse'), false, () => {
       draft.collapsedChanges = true;
       draft.collapsedUnversioned = true;
-      this.saveDrafts();
+      this.saveState();
       this.render();
     });
     section.append(toolbar);
@@ -765,7 +832,7 @@ class GitViewApp {
             checkboxDisabled: lockedDisabled,
             onToggleCollapse: () => {
               draft.collapsedChanges = !draft.collapsedChanges;
-              this.saveDrafts();
+              this.saveState();
               this.render();
             },
             onToggleCheck: (checked) => {
@@ -775,7 +842,7 @@ class GitViewApp {
               } else {
                 for (const file of trackedFiles) draft.unchecked.add(file.path);
               }
-              this.saveDrafts();
+              this.saveState();
               this.render();
             },
           }),
@@ -797,13 +864,23 @@ class GitViewApp {
             });
             sub.append(link);
             tree.append(sub);
-            for (const file of conflictFiles) {
-              tree.append(this.buildConflictRow(file, active, pending));
-            }
+            this.appendFileNodes(tree, conflictFiles, {
+              groupKey: 'conflicts',
+              kind: 'conflict',
+              active,
+              draft,
+              pending,
+              locked,
+            });
           }
-          for (const file of trackedFiles) {
-            tree.append(this.buildFileRow(file, active, draft, pending));
-          }
+          this.appendFileNodes(tree, trackedFiles, {
+            groupKey: 'changes',
+            kind: 'file',
+            active,
+            draft,
+            pending,
+            locked,
+          });
         }
       }
       if (untrackedFiles.length > 0) {
@@ -824,7 +901,7 @@ class GitViewApp {
             checkboxDisabled: lockedDisabled,
             onToggleCollapse: () => {
               draft.collapsedUnversioned = !draft.collapsedUnversioned;
-              this.saveDrafts();
+              this.saveState();
               this.render();
             },
             onToggleCheck: (checked) => {
@@ -834,20 +911,164 @@ class GitViewApp {
               } else {
                 for (const file of untrackedFiles) draft.unchecked.add(file.path);
               }
-              this.saveDrafts();
+              this.saveState();
               this.render();
             },
           }),
         );
         if (!draft.collapsedUnversioned) {
-          for (const file of untrackedFiles) {
-            tree.append(this.buildFileRow(file, active, draft, pending));
-          }
+          this.appendFileNodes(tree, untrackedFiles, {
+            groupKey: 'unversioned',
+            kind: 'file',
+            active,
+            draft,
+            pending,
+            locked,
+          });
         }
       }
     }
     section.append(tree);
     return section;
+  }
+
+  private setViewMode(mode: GitViewDisplayMode): void {
+    if (this.viewMode === mode) {
+      return;
+    }
+    this.viewMode = mode;
+    this.saveState();
+    this.render();
+  }
+
+  private appendFileNodes(
+    container: HTMLElement,
+    files: GitViewFileInfo[],
+    options: TreeRenderOptions,
+  ): void {
+    if (this.viewMode === 'flat') {
+      for (const file of files) {
+        container.append(
+          options.kind === 'conflict'
+            ? this.buildConflictRow(file, options.active, options.pending)
+            : this.buildFileRow(file, options.active, options.draft, options.pending),
+        );
+      }
+      return;
+    }
+    this.appendTreeNodes(container, buildChangeTree(files), 0, options);
+  }
+
+  private appendTreeNodes(
+    container: HTMLElement,
+    nodes: ChangeTreeNode<GitViewFileInfo>[],
+    depth: number,
+    options: TreeRenderOptions,
+  ): void {
+    for (const node of nodes) {
+      if (node.kind === 'file') {
+        container.append(
+          options.kind === 'conflict'
+            ? this.buildConflictRow(node.file, options.active, options.pending, depth)
+            : this.buildFileRow(node.file, options.active, options.draft, options.pending, depth),
+        );
+        continue;
+      }
+      const collapseKey = `${options.groupKey}:${node.path}`;
+      const collapsed = options.draft.collapsedDirs.has(collapseKey);
+      let checkbox: FolderCheckbox | null = null;
+      if (options.kind === 'file') {
+        const filesUnder = collectTreeFiles(node);
+        const checkedCount = filesUnder.filter(
+          (file) => !options.draft.unchecked.has(file.path),
+        ).length;
+        checkbox = {
+          checked:
+            options.locked || (filesUnder.length > 0 && checkedCount === filesUnder.length),
+          indeterminate:
+            !options.locked && checkedCount > 0 && checkedCount < filesUnder.length,
+          disabled: options.locked || Boolean(options.pending),
+          onChange: (checked) => {
+            if (options.locked) return;
+            for (const file of filesUnder) {
+              if (checked) {
+                options.draft.unchecked.delete(file.path);
+              } else {
+                options.draft.unchecked.add(file.path);
+              }
+            }
+            this.saveState();
+            this.render();
+          },
+        };
+      }
+      container.append(
+        this.buildFolderRow(node, {
+          groupKey: options.groupKey,
+          depth,
+          collapsed,
+          checkbox,
+          onToggle: () => {
+            if (collapsed) {
+              options.draft.collapsedDirs.delete(collapseKey);
+            } else {
+              options.draft.collapsedDirs.add(collapseKey);
+            }
+            this.saveState();
+            this.render();
+          },
+        }),
+      );
+      if (!collapsed) {
+        this.appendTreeNodes(container, node.children, depth + 1, options);
+      }
+    }
+  }
+
+  private buildFolderRow(
+    folder: ChangeTreeFolder<GitViewFileInfo>,
+    options: {
+      groupKey: ChangeGroupKey;
+      depth: number;
+      collapsed: boolean;
+      checkbox: FolderCheckbox | null;
+      onToggle: () => void;
+    },
+  ): HTMLElement {
+    const row = h('div', `gv-row folder-row gv-tree-row${options.collapsed ? ' collapsed' : ''}`);
+    row.dataset.dir = folder.path;
+    row.dataset.group = options.groupKey;
+    row.dataset.depth = String(options.depth);
+    row.title = folder.path;
+    row.style.setProperty('--gv-depth', String(options.depth));
+    const chevron = h('button', 'gv-folder-chevron');
+    chevron.type = 'button';
+    chevron.setAttribute('aria-expanded', options.collapsed ? 'false' : 'true');
+    chevron.setAttribute('aria-label', folder.name);
+    chevron.append(icon(options.collapsed ? 'chevron-right' : 'chevron-down'));
+    chevron.addEventListener('click', (event) => {
+      event.stopPropagation();
+      options.onToggle();
+    });
+    row.append(chevron);
+    if (options.checkbox) {
+      row.append(
+        this.makeCheckbox(
+          checkboxId(`gv-check-dir-${options.groupKey}`, folder.path),
+          options.checkbox.checked,
+          options.checkbox.indeterminate,
+          options.checkbox.disabled,
+          options.checkbox.onChange,
+        ),
+      );
+    }
+    row.append(icon('folder', 'gv-folder-icon'));
+    row.append(h('span', 'gv-folder-name', folder.name));
+    row.addEventListener('click', (event) => {
+      event.stopPropagation();
+      options.onToggle();
+    });
+    return row;
   }
 
   private buildGroupHeader(options: {
@@ -897,14 +1118,25 @@ class GitViewApp {
     file: GitViewFileInfo,
     active: GitViewActiveRepo,
     pending: PendingOperation | null,
+    depth?: number,
   ): HTMLElement {
-    const row = h('div', 'gv-row file-row conflict-row');
+    const tree = depth !== undefined;
+    const row = h('div', `gv-row file-row conflict-row${tree ? ' gv-tree-row' : ''}`);
     row.dataset.path = file.path;
     row.dataset.status = 'conflicted';
+    if (tree) {
+      row.dataset.depth = String(depth);
+      row.style.setProperty('--gv-depth', String(depth));
+    }
     row.title = file.path;
+    if (tree) {
+      row.append(h('span', 'gv-tree-spacer'));
+    }
     row.append(icon(FILE_ICONS.conflicted, 'gv-file-icon'));
     row.append(h('span', 'gv-file-name', file.name));
-    row.append(h('span', 'gv-file-dir', file.directory));
+    if (!tree) {
+      row.append(h('span', 'gv-file-dir', file.directory));
+    }
     row.addEventListener('click', () => {
       if (pending) return;
       postToHost({ type: 'resolveFile', repoRoot: active.root, path: file.path });
@@ -922,11 +1154,20 @@ class GitViewApp {
     active: GitViewActiveRepo,
     draft: Draft,
     pending: PendingOperation | null,
+    depth?: number,
   ): HTMLElement {
     const selected = draft.selectedPath === file.path;
-    const row = h('div', `gv-row file-row${selected ? ' selected' : ''}`);
+    const tree = depth !== undefined;
+    const row = h(
+      'div',
+      `gv-row file-row${tree ? ' gv-tree-row' : ''}${selected ? ' selected' : ''}`,
+    );
     row.dataset.path = file.path;
     row.dataset.status = file.status;
+    if (tree) {
+      row.dataset.depth = String(depth);
+      row.style.setProperty('--gv-depth', String(depth));
+    }
     row.title = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
     const locked = this.lockSelection(active) || Boolean(pending);
     const checked = locked ? true : !draft.unchecked.has(file.path);
@@ -942,18 +1183,23 @@ class GitViewApp {
           draft.unchecked.add(file.path);
         }
         draft.selectedPath = file.path;
-        this.saveDrafts();
+        this.saveState();
         this.render();
       },
     );
+    if (tree) {
+      row.append(h('span', 'gv-tree-spacer'));
+    }
     row.append(box);
     row.append(icon(FILE_ICONS[file.status], 'gv-file-icon'));
     row.append(h('span', 'gv-file-name', file.name));
-    row.append(h('span', 'gv-file-dir', file.directory));
+    if (!tree) {
+      row.append(h('span', 'gv-file-dir', file.directory));
+    }
     row.addEventListener('click', () => {
       if (pending) return;
       draft.selectedPath = file.path;
-      this.saveDrafts();
+      this.saveState();
       this.render();
     });
     row.addEventListener('dblclick', () => {
@@ -964,7 +1210,7 @@ class GitViewApp {
       event.preventDefault();
       if (pending) return;
       draft.selectedPath = file.path;
-      this.saveDrafts();
+      this.saveState();
       this.render();
       this.openFileMenu(event.clientX, event.clientY, file, active);
     });
@@ -1069,7 +1315,7 @@ class GitViewApp {
     message.disabled = Boolean(pending);
     message.addEventListener('input', () => {
       draft.message = message.value;
-      this.saveDrafts();
+      this.saveState();
       this.updateCommitButtons();
       this.updateAmendState(active, draft, pending);
     });
@@ -1124,7 +1370,7 @@ class GitViewApp {
       }
       draft.amendBackup = '';
     }
-    this.saveDrafts();
+    this.saveState();
     this.pendingFocus = { id: 'gv-amend' };
     this.render();
   }
@@ -1216,7 +1462,7 @@ class GitViewApp {
             label: message.replace(/\s+/g, ' ').trim().slice(0, 90) || message,
             onClick: () => {
               draft.message = message;
-              this.saveDrafts();
+              this.saveState();
               this.pendingFocus = { id: 'gv-message' };
               this.render();
             },

@@ -1,6 +1,6 @@
 {
   "displayName": "Git Rebased — 合并冲突与 Git 侧边栏",
-  "description": "JetBrains 风格 Git 工作流：冲突列表、三栏“合并修订”窗口、图形化远程仓库管理，以及带提交工具窗口和原生一键获取 / 拉取 / 推送 / 提交按钮的 Git 侧边栏。",
+  "description": "JetBrains 风格 Git 工作流：冲突列表、三栏“合并修订”窗口、只读的合并历史三栏查看、图形化远程仓库管理，以及带提交工具窗口和原生一键获取 / 拉取 / 推送 / 提交按钮的 Git 侧边栏。",
   "capabilities.untrusted": "执行 Git 命令和解决冲突需要信任工作区。",
   "command.showConflicts": "显示冲突",
   "command.resolveFile": "手动解决...",
@@ -53,5 +53,9 @@
   "config.showStatusBarWidget.description": "在状态栏显示 Git 分支组件与冲突计数（默认关闭）。",
   "config.showStatusBarActions.description": "在状态栏分支组件旁显示 Git 快捷操作按钮（获取、拉取、推送、提交，默认关闭）。",
   "config.showProjectSwitcher.description": "在编辑器标题栏显示项目切换按钮（最近项目与窗口操作）。",
-  "command.projects.useTitleBar": "将项目切换按钮移到标题栏"
+  "command.projects.useTitleBar": "将项目切换按钮移到标题栏",
+  "command.openHistoryView": "显示 Git 历史",
+  "command.history.refresh": "刷新 Git 历史",
+  "view.history.name": "历史记录",
+  "command.history.reviewNativeMerge": "以三栏查看合并结果"
 }
