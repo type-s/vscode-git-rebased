@@ -8,8 +8,8 @@ import {
 import { decodeText } from './text';
 import type {
   HistoryCommitInfo,
+  HistoryCommitFileInfo,
   HistoryFileStatus,
-  HistoryMergeFileInfo,
   RevisionInfo,
 } from '../shared/protocol';
 
@@ -209,6 +209,21 @@ function comparePaths(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
+function fileInfo(
+  path: string,
+  status: HistoryFileStatus,
+  oldPath?: string,
+): HistoryCommitFileInfo {
+  const index = path.lastIndexOf('/');
+  return {
+    path,
+    name: index >= 0 ? path.slice(index + 1) : path,
+    directory: index > 0 ? path.slice(0, index) : '',
+    status,
+    ...(oldPath ? { oldPath } : {}),
+  };
+}
+
 /**
  * Files handled by a merge commit: every file whose merged result differs from
  * all parents (combined diff) plus files modified on both sides since their
@@ -217,7 +232,7 @@ function comparePaths(a: string, b: string): number {
 export async function readMergeCommitFiles(
   root: string,
   commit: string,
-): Promise<HistoryMergeFileInfo[]> {
+): Promise<HistoryCommitFileInfo[]> {
   const summary = await readCommitSummary(root, commit);
   if (summary.parents.length < 2) {
     return [];
@@ -300,15 +315,79 @@ export async function readMergeCommitFiles(
     }
   }
 
-  return paths.map((path) => {
-    const index = path.lastIndexOf('/');
-    return {
-      path,
-      name: index >= 0 ? path.slice(index + 1) : path,
-      directory: index > 0 ? path.slice(0, index) : '',
-      status: statuses.get(path) ?? 'modified',
-    };
-  });
+  return paths.map((path) => fileInfo(path, statuses.get(path) ?? 'modified'));
+}
+
+/**
+ * Files changed by a regular commit relative to its first parent (or the
+ * empty tree for a root commit), including rename detection.
+ */
+export async function readCommitChangedFiles(
+  root: string,
+  commit: string,
+): Promise<HistoryCommitFileInfo[]> {
+  const summary = await readCommitSummary(root, commit);
+  const parent = summary.parents[0];
+  const args = parent
+    ? [
+        'diff-tree',
+        '-r',
+        '--name-status',
+        '--no-commit-id',
+        '-z',
+        '--find-renames',
+        parent,
+        summary.hash,
+      ]
+    : [
+        'diff-tree',
+        '--root',
+        '-r',
+        '--name-status',
+        '--no-commit-id',
+        '-z',
+        '--find-renames',
+        summary.hash,
+      ];
+  const result = await runGitBuffer(root, args, { allowFailure: true });
+  if (result.code !== 0) {
+    return [];
+  }
+  const tokens = result.stdout.toString('utf8').split('\0');
+  const files: HistoryCommitFileInfo[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const raw = tokens[i++];
+    if (!raw) {
+      continue;
+    }
+    const code = raw.charAt(0).toUpperCase();
+    if (code === 'R' || code === 'C') {
+      const oldPath = tokens[i++];
+      const newPath = tokens[i++];
+      if (!newPath) {
+        continue;
+      }
+      files.push(
+        fileInfo(newPath, code === 'R' ? 'renamed' : 'added', oldPath || undefined),
+      );
+    } else {
+      const path = tokens[i++];
+      if (!path) {
+        continue;
+      }
+      const status: HistoryFileStatus =
+        code === 'A'
+          ? 'added'
+          : code === 'D'
+            ? 'deleted'
+            : code === 'R'
+              ? 'renamed'
+              : 'modified';
+      files.push(fileInfo(path, status));
+    }
+  }
+  return files.sort((a, b) => comparePaths(a.path, b.path));
 }
 
 /** Read a file's normalized lines at a commit; missing files yield empty content. */

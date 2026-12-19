@@ -9,8 +9,8 @@ import {
 } from '../shared/i18n';
 import type {
   HistoryActiveRepo,
+  HistoryCommitFileInfo,
   HistoryCommitInfo,
-  HistoryMergeFileInfo,
   HistoryState,
   HistoryToHost,
   HistoryToWebview,
@@ -29,7 +29,7 @@ import {
 } from './common';
 import { type IconName } from './icons';
 
-const FILE_ICONS: Record<HistoryMergeFileInfo['status'], IconName> = {
+const FILE_ICONS: Record<HistoryCommitFileInfo['status'], IconName> = {
   modified: 'file-modified',
   added: 'file-added',
   deleted: 'file-deleted',
@@ -68,7 +68,7 @@ class HistoryApp {
   private state: HistoryState | null = null;
   private initialized = false;
   private expanded = new Set<string>();
-  private filesByCommit = new Map<string, HistoryMergeFileInfo[]>();
+  private filesByCommit = new Map<string, HistoryCommitFileInfo[]>();
   private loadingCommits = new Set<string>();
   private errorsByCommit = new Map<string, string>();
   private loadingMore = false;
@@ -115,7 +115,7 @@ class HistoryApp {
       case 'notice':
         showToast(message.notice.level, message.notice.message);
         break;
-      case 'mergeFiles': {
+      case 'commitFiles': {
         const key = `${message.repoRoot}:${message.hash}`;
         this.loadingCommits.delete(key);
         if (message.error !== undefined) {
@@ -199,8 +199,8 @@ class HistoryApp {
     } else {
       for (const commit of active.commits) {
         list.append(this.buildCommitRow(commit));
-        if (this.isMerge(commit) && this.expanded.has(commit.hash)) {
-          list.append(this.buildMergeFiles(commit, active));
+        if (this.expanded.has(commit.hash)) {
+          list.append(this.buildCommitFiles(commit, active));
         }
       }
       if (active.hasMore) {
@@ -301,7 +301,7 @@ class HistoryApp {
 
   private buildCommitRow(commit: HistoryCommitInfo): HTMLElement {
     const merge = this.isMerge(commit);
-    const expanded = merge && this.expanded.has(commit.hash);
+    const expanded = this.expanded.has(commit.hash);
     const row = h(
       'div',
       `hist-row${merge ? ' merge' : ''}${expanded ? ' expanded' : ''}`,
@@ -309,32 +309,27 @@ class HistoryApp {
     row.id = `hist-commit-${commit.hash}`;
     row.dataset.hash = commit.hash;
     row.dataset.merge = merge ? 'true' : 'false';
-    if (merge) {
-      row.tabIndex = 0;
-      row.setAttribute('role', 'button');
-      row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      row.title = this.tr('history.hint.merge');
-      row.addEventListener('click', () => this.toggleMerge(commit.hash));
-      row.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          this.toggleMerge(commit.hash);
-        }
-      });
-    } else {
-      row.title = `${commit.hash}\n${commit.subject}`;
-    }
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    row.title = `${this.tr(merge ? 'history.hint.merge' : 'history.hint.commit')}\n${commit.hash}\n${commit.subject}`;
+    row.addEventListener('click', () => this.toggleCommit(commit.hash));
+    row.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        this.toggleCommit(commit.hash);
+      }
+    });
 
     const lead = h('span', 'hist-lead');
+    const chevron = h('span', 'hist-chevron');
+    chevron.append(icon(expanded ? 'chevron-down' : 'chevron-right'));
+    lead.append(chevron);
     if (merge) {
-      const chevron = h('span', 'hist-chevron');
-      chevron.append(icon(expanded ? 'chevron-down' : 'chevron-right'));
-      lead.append(chevron);
       const node = h('span', 'hist-node merge');
       node.append(icon('merge'));
       lead.append(node);
     } else {
-      lead.append(h('span', 'hist-chevron hist-chevron-empty'));
       const node = h('span', 'hist-node');
       node.append(h('span', 'hist-node-dot'));
       lead.append(node);
@@ -381,7 +376,7 @@ class HistoryApp {
     return row;
   }
 
-  private toggleMerge(hash: string): void {
+  private toggleCommit(hash: string): void {
     if (this.expanded.has(hash)) {
       this.expanded.delete(hash);
       this.pendingFocusId = `hist-commit-${hash}`;
@@ -391,14 +386,14 @@ class HistoryApp {
     this.expanded.add(hash);
     const key = this.commitKey(hash);
     if (!this.filesByCommit.has(key) && !this.loadingCommits.has(key)) {
-      this.requestMergeFiles(hash);
+      this.requestCommitFiles(hash);
       return;
     }
     this.pendingFocusId = `hist-commit-${hash}`;
     this.render();
   }
 
-  private requestMergeFiles(hash: string): void {
+  private requestCommitFiles(hash: string): void {
     const active = this.state?.active;
     if (!active) {
       return;
@@ -407,19 +402,26 @@ class HistoryApp {
     this.errorsByCommit.delete(key);
     this.loadingCommits.add(key);
     this.pendingFocusId = `hist-commit-${hash}`;
-    postToHost({ type: 'loadMergeFiles', repoRoot: active.root, hash } satisfies HistoryToHost);
+    postToHost({ type: 'loadCommitFiles', repoRoot: active.root, hash } satisfies HistoryToHost);
     this.render();
   }
 
-  private retryMergeFiles(hash: string): void {
-    this.requestMergeFiles(hash);
+  private retryCommitFiles(hash: string): void {
+    this.requestCommitFiles(hash);
   }
 
-  private buildMergeFiles(commit: HistoryCommitInfo, active: HistoryActiveRepo): HTMLElement {
+  private buildCommitFiles(commit: HistoryCommitInfo, active: HistoryActiveRepo): HTMLElement {
+    const merge = this.isMerge(commit);
     const key = this.commitKey(commit.hash);
     const wrap = h('div', 'hist-files');
     wrap.dataset.hash = commit.hash;
-    wrap.append(h('div', 'hist-files-title', this.tr('history.files.title')));
+    wrap.append(
+      h(
+        'div',
+        'hist-files-title',
+        this.tr(merge ? 'history.files.title' : 'history.files.changedTitle'),
+      ),
+    );
     if (this.loadingCommits.has(key)) {
       const loading = h('div', 'hist-files-state');
       loading.append(spinner('hist-spinner'), h('span', '', this.tr('history.files.loading')));
@@ -436,7 +438,7 @@ class HistoryApp {
       retry.id = `hist-retry-${commit.hash}`;
       retry.addEventListener('click', (event) => {
         event.stopPropagation();
-        this.retryMergeFiles(commit.hash);
+        this.retryCommitFiles(commit.hash);
       });
       state.append(retry);
       wrap.append(state);
@@ -451,8 +453,20 @@ class HistoryApp {
     }
     if (files.length === 0) {
       const empty = h('div', 'hist-files-state empty');
-      empty.append(h('div', 'hist-files-empty-title', this.tr('history.files.empty')));
-      empty.append(h('div', 'hist-files-empty-hint', this.tr('history.files.emptyHint')));
+      empty.append(
+        h(
+          'div',
+          'hist-files-empty-title',
+          this.tr(merge ? 'history.files.empty' : 'history.files.emptyCommit'),
+        ),
+      );
+      empty.append(
+        h(
+          'div',
+          'hist-files-empty-hint',
+          this.tr(merge ? 'history.files.emptyHint' : 'history.files.emptyCommitHint'),
+        ),
+      );
       wrap.append(empty);
       return wrap;
     }
@@ -461,7 +475,11 @@ class HistoryApp {
       row.type = 'button';
       row.dataset.path = file.path;
       row.dataset.status = file.status;
-      row.title = `${file.path}\n${this.tr('history.files.open')}`;
+      if (file.oldPath) {
+        row.dataset.oldPath = file.oldPath;
+      }
+      const displayPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
+      row.title = `${displayPath}\n${this.tr(merge ? 'history.files.open' : 'history.files.openDiff')}`;
       row.append(icon(FILE_ICONS[file.status] ?? 'file-modified', 'hist-file-icon'));
       row.append(h('span', 'hist-file-name', file.name));
       if (file.directory) {
@@ -470,12 +488,23 @@ class HistoryApp {
       row.append(icon('compare', 'hist-file-action'));
       row.addEventListener('click', (event) => {
         event.stopPropagation();
-        postToHost({
-          type: 'openMergeReview',
-          repoRoot: active.root,
-          hash: commit.hash,
-          path: file.path,
-        } satisfies HistoryToHost);
+        if (merge) {
+          postToHost({
+            type: 'openMergeReview',
+            repoRoot: active.root,
+            hash: commit.hash,
+            path: file.path,
+          } satisfies HistoryToHost);
+        } else {
+          postToHost({
+            type: 'openCommitDiff',
+            repoRoot: active.root,
+            hash: commit.hash,
+            path: file.path,
+            ...(file.oldPath ? { oldPath: file.oldPath } : {}),
+            status: file.status,
+          } satisfies HistoryToHost);
+        }
       });
       wrap.append(row);
     }

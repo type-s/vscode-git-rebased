@@ -112,7 +112,7 @@ async function history(name, theme, locale, expanded) {
     await page.locator('.hist-row[data-merge="true"]').click();
     await page.evaluate(({ hash, files }) => {
       window.__send({
-        type: 'mergeFiles',
+        type: 'commitFiles',
         repoRoot: '/Users/idea/IdeaProjects/demo',
         hash,
         files,

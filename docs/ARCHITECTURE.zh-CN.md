@@ -265,8 +265,9 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 
 - `src/core/history.ts` 使用 `git log -z --decorate=short --format=... --max-count=<limit+1>` 读取提交列表（从 HEAD 出发，最新在前），由纯函数 `parseGitLog` 解析 NUL 分隔字段（`%H`、`%h`、`%P`、`%an`、`%aI`、`%D`、`%s`、`%B`）。`readHistoryLog(root, limit)` 返回 `{ commits, hasMore }`；尚无提交或无法读取的仓库返回空列表。
 - 合并提交处理过的文件来自 `readMergeCommitFiles(root, hash)`：组合差异（`git diff-tree --cc -r --name-only --no-commit-id -z <merge>`）与自 `git merge-base <parent1> <parent2>` 以来两侧都修改过的文件取并集，因此完全采用某一侧解决的冲突和手动合并修改都会被包含。状态取自合并结果相对第一父提交的差异（`--no-renames`）；与第一父提交完全相同的文件默认为 `modified`。非合并提交返回空列表。
+- 普通提交的文件来自 `readCommitChangedFiles(root, hash)`：执行 `git diff-tree -r --name-status --no-commit-id -z --find-renames <parent> <hash>`（根提交使用 `--root`），并将重命名解析为 `oldPath`。`AppController.loadHistoryCommitFiles` 将合并提交交给 `readMergeCommitFiles`，其余提交交给 `readCommitChangedFiles`。`openHistoryCommitDiff` 为父提交与提交侧构造 `git:` 对象 URI（某一侧不存在时使用空临时文件，如新增、删除或根提交文件），并通过 `vscode.diff` 打开系统两栏差异。
 - `loadMergeReviewInputs(root, commit, path)` 分别从第一父提交、第二父提交和合并提交加载文件（`ls-tree -z` + `cat-file blob`），解码 UTF-8 行并检测含 NUL 字节的二进制文件。`RepoManager.buildHistoryMergeReviewInit` 将其组装为 `MergeInitState`，设置 `mode: 'review'` 与 `review: { commit, shortHash, subject, parents }`；`baseText` 保存历史合并结果，`leftText` 为第一父提交，`rightText` 为第二父提交。
-- `HistoryViewProvider` 是 Git Rebased 容器中的 Webview 视图（`gitRebased.historyView`）。它发送 `init`/`update`/`locale`，处理 `refresh`、`selectRepo`（与 Git 视图共用固定仓库）、`loadMore`（每页 50 条，上限 1000）、按需 `loadMergeFiles`（Webview 按提交缓存结果）与 `openMergeReview`。状态重建使用序号防并发，带防抖并在视图隐藏时跳过；视图可见性变化、快照变化与活动编辑器变化会触发更新。
+- `HistoryViewProvider` 是 Git Rebased 容器中的 Webview 视图（`gitRebased.historyView`）。它发送 `init`/`update`/`locale`，处理 `refresh`、`selectRepo`（与 Git 视图共用固定仓库）、`loadMore`（每页 50 条，上限 1000）、按需 `loadCommitFiles`（Webview 按提交缓存结果）、`openMergeReview` 与 `openCommitDiff`。状态重建使用序号防并发，带防抖并在视图隐藏时跳过；视图可见性变化、快照变化与活动编辑器变化会触发更新。
 - `HistoryReviewPanels` 为每个 `(repo, commit, file)` 打开一个复用 `merge` 产物的只读 Webview 面板，处理 `ready`、`close` 与 `locale`；`gitRebased.openHistoryView` 聚焦历史记录视图，`gitRebased.history.refresh` 刷新仓库并重新加载该视图。
 - **原生历史差异桥接**：VS Code 内置源代码管理图形会把历史节点变更打开为普通差异 / 多差异编辑器，其 `git:` URI 的 query 携带 `{ path, ref }` JSON（内置 Git 扩展中的 `Ke`）。`parseNativeGitObjectUri` 只接受提交哈希形式的 ref；`AppController.activeNativeMergeTargets()` 在标签页/编辑器变化时检查当前标签页输入（`TabInputTextDiff` 或按结构识别的多差异 `textDiffs` 列表），通过 `snapshotForFile` 解析仓库，并用带缓存的 `readCommitSummary` 验证修改侧 ref 是合并提交且其父提交包含原始侧 ref。结果驱动 `gitRebased.nativeMergeReviewAvailable` 上下文键与 `gitRebased.history.reviewNativeMerge`（在可用时贡献到 `editor/title`），直接打开被查看文件的只读三栏查看，多文件差异时弹出快速选择。历史节点右键菜单本身仍属于 proposed API（`scm/historyItem/context`），因此采用这个稳定的编辑器标题栏入口。
 
@@ -321,7 +322,7 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 ### 5.5 Git 历史视图（`history.ts`）
 
 - `HistoryApp` 保存宿主下发的 `HistoryState`、按提交的展开状态、已加载的合并文件列表、加载/错误集合、`loadMore` 进行中标记以及焦点/滚动恢复目标。`render()` 重建标题（多仓库时显示仓库下拉、分支徽标、已加载提交数）、提交行（合并提交显示折叠箭头/合并图标/合并标记，含分支标签、短哈希、作者、日期）以及展开合并提交下的内联文件列表；`hasMore` 为真时显示**加载更多**。
-- 点击合并行切换展开状态并按需发送 `loadMergeFiles`；`mergeFiles` 响应填充文件列表或显示带“重试”的内联错误。点击文件发送 `openMergeReview`。切换仓库发送 `selectRepo`，语言变化时重绘，空仓库/无仓库状态均已本地化。
+- 点击任意提交行切换展开状态并按需发送 `loadCommitFiles`；`commitFiles` 响应填充文件列表或显示带“重试”的内联错误。合并提交的文件发送 `openMergeReview`（只读三栏查看），普通提交更改的文件发送 `openCommitDiff`（系统原生两栏差异）。切换仓库发送 `selectRepo`，语言变化时重绘，空仓库/无仓库状态均已本地化。
 - 颜色与表面来自 `src/webview/styles/history.css`，基于 `base.css` 中的共享主题变量。
 
 ## 6. 国际化
@@ -332,9 +333,9 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 
 ## 7. 测试策略
 
-1. **Vitest 单元测试** —— diff 辅助函数、合并引擎分类/决策、简单冲突字符合并、自动合并、文档编辑基础操作、折叠、序列化/恢复；文件树构建/嵌套/排序/收集（`test/changeTree.test.ts`）；历史日志解析、合并提交处理文件识别与查看内容加载（`test/history.test.ts`）；文本元数据；Git 输出解析；真实临时 Git 仓库上的合并/变基/拣选/还原/二进制/修改-删除流程；远程仓库配置解析/排序、名称校验、URL 检查，以及基于本地裸仓库的添加/重命名/修改 URL/移除/获取；Porcelain v2 状态解析、工作区状态读取、选择性/修改上次提交、推送与上游设置、拉取策略、获取全部与还原（`test/operations.test.ts`）。
-2. **UI 冒烟测试**（`scripts/ui-smoke.mjs`，Git 视图用例位于 `test/ui/gitview-ui-tests.mjs`）—— 构建真实 Webview，在 Chrome 中通过 Playwright 与模拟的 VS Code API 加载，覆盖所有按钮、菜单、快捷键、编辑路径、语言切换与二进制模式，以及 Git 远程仓库对话框、定义远程仓库校验/URL 检查/重试流程、移除确认、获取弹窗、多仓库布局、键盘快捷键，Git 侧边栏（标题/跟踪、快捷操作、待处理状态、操作结果与 Toast、选择性提交、提交并推送、修改上次提交的预填/恢复、历史、草稿、文件选择、工具栏、右键菜单、分组复选框/半选、折叠、平铺/文件树显示模式切换及文件夹折叠与三态复选框和已保存状态恢复、冲突与操作横幅、设置菜单、仓库切换、空状态与运行时语言切换），以及 Git 历史视图与只读合并结果查看（提交列表与标签、懒加载合并文件与重试、加载更多、仓库切换、语言、空/分离状态、只读三栏布局与二进制查看）。
-3. **扩展宿主集成测试**（`test/integration/`）—— 启动真实 VS Code 与冲突仓库，验证扩展激活、自动打开冲突对话框、命令执行、部分进度持久化、还原、暂存、完成合并/变基、中止、语言切换、二进制冲突，远程仓库流程（对话框 Webview 就绪、URL 检查、带获取的添加、重命名 + 修改 URL、通过侧边栏命令获取、移除与本地化对话框标题），针对本地裸仓库 origin 的 Git 侧边栏流程（Webview 就绪、状态构建、获取、拉取快进、选择性提交、修改上次提交、提交并推送、推送、拉取策略设置，以及拉取冲突的检测/阻止/中止），以及原生界面集成（`gitRebased` 侧边栏视图与 `scm/title`、`scm/repository`、`editor/title` 的清单贡献；`gitRebased.quick.fetch` / `push` / `pull` 往返；`gitRebased.quick.commit` 聚焦视图）以及 Git 历史流程（历史记录视图就绪、合并提交状态、处理文件列表、查看初始化内容、查看面板就绪与关闭，以及识别原生 `git:` 差异标签页为合并目标并打开三栏查看）。
+1. **Vitest 单元测试** —— diff 辅助函数、合并引擎分类/决策、简单冲突字符合并、自动合并、文档编辑基础操作、折叠、序列化/恢复；文件树构建/嵌套/排序/收集（`test/changeTree.test.ts`）；历史日志解析、合并提交处理文件识别、普通提交更改文件列表（含重命名/根提交）与查看内容加载（`test/history.test.ts`）；文本元数据；Git 输出解析；真实临时 Git 仓库上的合并/变基/拣选/还原/二进制/修改-删除流程；远程仓库配置解析/排序、名称校验、URL 检查，以及基于本地裸仓库的添加/重命名/修改 URL/移除/获取；Porcelain v2 状态解析、工作区状态读取、选择性/修改上次提交、推送与上游设置、拉取策略、获取全部与还原（`test/operations.test.ts`）。
+2. **UI 冒烟测试**（`scripts/ui-smoke.mjs`，Git 视图用例位于 `test/ui/gitview-ui-tests.mjs`）—— 构建真实 Webview，在 Chrome 中通过 Playwright 与模拟的 VS Code API 加载，覆盖所有按钮、菜单、快捷键、编辑路径、语言切换与二进制模式，以及 Git 远程仓库对话框、定义远程仓库校验/URL 检查/重试流程、移除确认、获取弹窗、多仓库布局、键盘快捷键，Git 侧边栏（标题/跟踪、快捷操作、待处理状态、操作结果与 Toast、选择性提交、提交并推送、修改上次提交的预填/恢复、历史、草稿、文件选择、工具栏、右键菜单、分组复选框/半选、折叠、平铺/文件树显示模式切换及文件夹折叠与三态复选框和已保存状态恢复、冲突与操作横幅、设置菜单、仓库切换、空状态与运行时语言切换），以及 Git 历史视图与只读合并结果查看（提交列表与标签、懒加载提交文件与重试及加载更多、普通提交更改文件调用原生差异、合并处理文件打开三栏查看、仓库切换、语言、空/分离状态、只读三栏布局与二进制查看）。
+3. **扩展宿主集成测试**（`test/integration/`）—— 启动真实 VS Code 与冲突仓库，验证扩展激活、自动打开冲突对话框、命令执行、部分进度持久化、还原、暂存、完成合并/变基、中止、语言切换、二进制冲突，远程仓库流程（对话框 Webview 就绪、URL 检查、带获取的添加、重命名 + 修改 URL、通过侧边栏命令获取、移除与本地化对话框标题），针对本地裸仓库 origin 的 Git 侧边栏流程（Webview 就绪、状态构建、获取、拉取快进、选择性提交、修改上次提交、提交并推送、推送、拉取策略设置，以及拉取冲突的检测/阻止/中止），以及原生界面集成（`gitRebased` 侧边栏视图与 `scm/title`、`scm/repository`、`editor/title` 的清单贡献；`gitRebased.quick.fetch` / `push` / `pull` 往返；`gitRebased.quick.commit` 聚焦视图）以及 Git 历史流程（历史记录视图就绪、合并提交状态、处理文件列表、普通提交更改文件列表、查看初始化内容、查看面板就绪与关闭、普通提交的原生两栏差异，以及识别原生 `git:` 差异标签页为合并目标并打开三栏查看）。
 
 ## 8. 向更多 JetBrains Git 功能扩展
 

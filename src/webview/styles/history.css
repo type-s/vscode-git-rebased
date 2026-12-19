@@ -135,20 +135,16 @@
   gap: 4px;
   padding: 6px 10px 6px 4px;
   border-left: 2px solid transparent;
-  cursor: default;
+  cursor: pointer;
   user-select: none;
   outline: none;
-}
-
-.hist-row.merge {
-  cursor: pointer;
 }
 
 .hist-row:hover {
   background: var(--jb-hover);
 }
 
-.hist-row.merge.expanded {
+.hist-row.expanded {
   background: color-mix(in srgb, var(--jb-fg) 5%, transparent);
   border-left-color: var(--jb-accent);
 }
@@ -181,10 +177,6 @@
 .hist-chevron .icon {
   width: 14px;
   height: 14px;
-}
-
-.hist-chevron-empty {
-  visibility: hidden;
 }
 
 .hist-node {

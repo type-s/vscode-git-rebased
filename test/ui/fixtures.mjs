@@ -573,3 +573,17 @@ export function historyReviewFixture() {
     },
   };
 }
+
+export function historyChangedFilesFixture() {
+  return [
+    { path: 'src/app.ts', name: 'app.ts', directory: 'src', status: 'modified' },
+    {
+      path: 'docs/new.md',
+      name: 'new.md',
+      directory: 'docs',
+      status: 'renamed',
+      oldPath: 'docs/old.md',
+    },
+    { path: 'legacy/old.ts', name: 'old.ts', directory: 'legacy', status: 'deleted' },
+  ];
+}
