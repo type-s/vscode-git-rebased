@@ -116,7 +116,7 @@ From the VS Code Marketplace, search for **Git Rebased** (publisher `thinkdream`
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.6.6.vsix
+code --install-extension git-rebased-0.6.7.vsix
 ```
 
 To run from source, open this folder in VS Code and use the **Run Extension (Demo Repo)** launch configuration. It builds the extension and opens `.demo-repo`, which contains sample hard, simple and binary conflicts. `pnpm run demo:repo` recreates that folder. `pnpm run watch` starts a watch build.

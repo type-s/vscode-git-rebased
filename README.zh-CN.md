@@ -116,7 +116,7 @@ Git 远程仓库对话框提供“名称 / URL”两列表格和添加、移除�
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.6.6.vsix
+code --install-extension git-rebased-0.6.7.vsix
 ```
 
 从源码运行时，在 VS Code 中打开本目录并使用 **Run Extension (Demo Repo)** 启动配置。它会先构建扩展并打开 `.demo-repo`，其中包含硬冲突、简单冲突和二进制冲突示例。`pnpm run demo:repo` 可以重新生成该目录，`pnpm run watch` 启动监听构建。
