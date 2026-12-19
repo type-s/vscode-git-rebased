@@ -8,6 +8,7 @@ import {
   loadMergeReviewInputs,
   parseGitLog,
   parseNativeGitObjectUri,
+  readCommitChangedFiles,
   readCommitFile,
   readHistoryLog,
   readMergeCommitFiles,
@@ -206,6 +207,46 @@ describe('Git history repository queries', () => {
     await expect(
       loadMergeReviewInputs(root, nonMerge.hash, 'shared.txt'),
     ).rejects.toThrow('NOT_MERGE');
+  });
+
+  it('lists changed files for regular commits including renames and root commits', async () => {
+    const root = await initRepo();
+    await write(root, 'a.txt', 'one\n');
+    await write(root, 'dir/old.txt', 'old\n');
+    await write(root, 'gone.txt', 'gone\n');
+    await commitAll(root, 'root commit');
+    const rootCommit = (await readHistoryLog(root, 1)).commits[0];
+
+    await write(root, 'a.txt', 'two\n');
+    await write(root, 'added.txt', 'added\n');
+    await fs.rm(path.join(root, 'gone.txt'));
+    await runGitText(root, ['mv', 'dir/old.txt', 'dir/new.txt']);
+    await commitAll(root, 'second commit');
+    const second = (await readHistoryLog(root, 1)).commits[0];
+
+    expect(
+      (await readCommitChangedFiles(root, second.hash)).map((file) => [
+        file.path,
+        file.status,
+        file.oldPath,
+      ]),
+    ).toEqual([
+      ['a.txt', 'modified', undefined],
+      ['added.txt', 'added', undefined],
+      ['dir/new.txt', 'renamed', 'dir/old.txt'],
+      ['gone.txt', 'deleted', undefined],
+    ]);
+
+    expect(
+      (await readCommitChangedFiles(root, rootCommit.hash)).map((file) => [
+        file.path,
+        file.status,
+      ]),
+    ).toEqual([
+      ['a.txt', 'added'],
+      ['dir/old.txt', 'added'],
+      ['gone.txt', 'added'],
+    ]);
   });
 
   it('detects binary files and missing paths at a commit', async () => {

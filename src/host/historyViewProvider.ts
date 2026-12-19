@@ -145,14 +145,14 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
           }
           await this.pushState('update');
           break;
-        case 'loadMergeFiles': {
+        case 'loadCommitFiles': {
           try {
-            const files = await this.controller.loadHistoryMergeFiles(
+            const files = await this.controller.loadHistoryCommitFiles(
               message.repoRoot,
               message.hash,
             );
             await this.postMessage({
-              type: 'mergeFiles',
+              type: 'commitFiles',
               repoRoot: message.repoRoot,
               hash: message.hash,
               files,
@@ -160,7 +160,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
           } catch (error) {
             const text = error instanceof Error ? error.message : String(error);
             await this.postMessage({
-              type: 'mergeFiles',
+              type: 'commitFiles',
               repoRoot: message.repoRoot,
               hash: message.hash,
               error: text,
@@ -173,6 +173,15 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
             message.repoRoot,
             message.hash,
             message.path,
+          );
+          break;
+        case 'openCommitDiff':
+          await this.controller.openHistoryCommitDiff(
+            message.repoRoot,
+            message.hash,
+            message.path,
+            message.oldPath,
+            message.status,
           );
           break;
         default:

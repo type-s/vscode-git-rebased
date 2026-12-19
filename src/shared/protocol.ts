@@ -331,11 +331,13 @@ export interface HistoryCommitInfo {
   refs: string[];
 }
 
-export interface HistoryMergeFileInfo {
+export interface HistoryCommitFileInfo {
   path: string;
   name: string;
   directory: string;
   status: HistoryFileStatus;
+  /** Previous path for renamed files. */
+  oldPath?: string;
 }
 
 export interface HistoryActiveRepo {
@@ -359,18 +361,26 @@ export type HistoryToHost =
   | { type: 'refresh' }
   | { type: 'selectRepo'; root: string }
   | { type: 'loadMore' }
-  | { type: 'loadMergeFiles'; repoRoot: string; hash: string }
-  | { type: 'openMergeReview'; repoRoot: string; hash: string; path: string };
+  | { type: 'loadCommitFiles'; repoRoot: string; hash: string }
+  | { type: 'openMergeReview'; repoRoot: string; hash: string; path: string }
+  | {
+      type: 'openCommitDiff';
+      repoRoot: string;
+      hash: string;
+      path: string;
+      oldPath?: string;
+      status: HistoryFileStatus;
+    };
 
 export type HistoryToWebview =
   | { type: 'init'; locale: Locale; state: HistoryState }
   | { type: 'update'; state: HistoryState }
   | { type: 'locale'; locale: Locale }
   | {
-      type: 'mergeFiles';
+      type: 'commitFiles';
       repoRoot: string;
       hash: string;
-      files?: HistoryMergeFileInfo[];
+      files?: HistoryCommitFileInfo[];
       error?: string;
     }
   | { type: 'notice'; notice: Notice };

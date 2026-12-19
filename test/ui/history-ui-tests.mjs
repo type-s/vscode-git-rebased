@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   historyFixture,
   historyMergeFilesFixture,
+  historyChangedFilesFixture,
   historyEmptyFixture,
   historyNoRepoFixture,
   historyReviewFixture,
@@ -47,7 +48,7 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     await clearPosted(page);
     await page.locator('.hist-row[data-merge="true"]').click();
     assert.deepEqual(await posted(page), [
-      { type: 'loadMergeFiles', repoRoot: REPO, hash: MERGE_HASH },
+      { type: 'loadCommitFiles', repoRoot: REPO, hash: MERGE_HASH },
     ]);
     assert.equal(
       await page.locator('.hist-row[data-merge="true"]').getAttribute('aria-expanded'),
@@ -56,7 +57,7 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     assert.match(await page.locator('.hist-files-state').innerText(), /Loading files/);
     assert.equal(await page.locator('.hist-spinner').count(), 1);
     await send(page, {
-      type: 'mergeFiles',
+      type: 'commitFiles',
       repoRoot: REPO,
       hash: MERGE_HASH,
       files: historyMergeFilesFixture(),
@@ -108,10 +109,10 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     await clearPosted(page);
     await page.locator('.hist-row[data-merge="true"]').click();
     assert.deepEqual(await posted(page), [
-      { type: 'loadMergeFiles', repoRoot: REPO, hash: MERGE_HASH },
+      { type: 'loadCommitFiles', repoRoot: REPO, hash: MERGE_HASH },
     ]);
     await send(page, {
-      type: 'mergeFiles',
+      type: 'commitFiles',
       repoRoot: REPO,
       hash: MERGE_HASH,
       error: 'fatal boom',
@@ -123,10 +124,10 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     await clearPosted(page);
     await page.locator('.hist-files-state.error .hist-retry').click();
     assert.deepEqual(await posted(page), [
-      { type: 'loadMergeFiles', repoRoot: REPO, hash: MERGE_HASH },
+      { type: 'loadCommitFiles', repoRoot: REPO, hash: MERGE_HASH },
     ]);
     await send(page, {
-      type: 'mergeFiles',
+      type: 'commitFiles',
       repoRoot: REPO,
       hash: MERGE_HASH,
       files: historyMergeFilesFixture(),
@@ -154,6 +155,103 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     assert.equal(await page.locator('.hist-row').count(), 5);
     assert.equal(await page.locator('#hist-load-more').count(), 0);
     assert.equal(await page.locator('.hist-files .hist-file-row').count(), 2);
+    assert.equal(errors.length, 0);
+    await browser.close();
+  });
+
+  await test('history: normal commits expand changed files and open native diff', async () => {
+    const { browser, page, errors } = await openHarness('history', HISTORY_SIZE);
+    await initHistory(page, historyFixture());
+    const normalHash = '2'.repeat(40);
+    const normalRow = page.locator(`.hist-row[data-hash="${normalHash}"]`);
+    assert.equal(await normalRow.getAttribute('aria-expanded'), 'false');
+    assert.equal(await normalRow.getAttribute('role'), 'button');
+    assert.equal(await normalRow.locator('.hist-chevron').count(), 1);
+    assert.match(await normalRow.getAttribute('title'), /Click to show files changed/);
+
+    await clearPosted(page);
+    await normalRow.click();
+    assert.deepEqual(await posted(page), [
+      { type: 'loadCommitFiles', repoRoot: REPO, hash: normalHash },
+    ]);
+    assert.equal(await normalRow.getAttribute('aria-expanded'), 'true');
+    assert.match(await page.locator('.hist-files-state').innerText(), /Loading files/);
+    assert.equal(await page.locator('.hist-files-title').innerText(), 'Changed files');
+    await send(page, {
+      type: 'commitFiles',
+      repoRoot: REPO,
+      hash: normalHash,
+      files: historyChangedFilesFixture(),
+    });
+    assert.deepEqual(
+      await page.locator('.hist-file-row').evaluateAll((els) =>
+        els.map((el) => [el.dataset.path, el.dataset.status, el.dataset.oldPath ?? null]),
+      ),
+      [
+        ['src/app.ts', 'modified', null],
+        ['docs/new.md', 'renamed', 'docs/old.md'],
+        ['legacy/old.ts', 'deleted', null],
+      ],
+    );
+    assert.match(
+      await page.locator('.hist-file-row').nth(1).getAttribute('title'),
+      /docs\/old\.md → docs\/new\.md/,
+    );
+    assert.match(
+      await page.locator('.hist-file-row').first().getAttribute('title'),
+      /Open in VS Code diff/,
+    );
+
+    await clearPosted(page);
+    await page.locator('.hist-file-row').first().click();
+    await page.locator('.hist-file-row').nth(1).click();
+    await page.locator('.hist-file-row').nth(2).click();
+    assert.deepEqual(await posted(page), [
+      {
+        type: 'openCommitDiff',
+        repoRoot: REPO,
+        hash: normalHash,
+        path: 'src/app.ts',
+        status: 'modified',
+      },
+      {
+        type: 'openCommitDiff',
+        repoRoot: REPO,
+        hash: normalHash,
+        path: 'docs/new.md',
+        oldPath: 'docs/old.md',
+        status: 'renamed',
+      },
+      {
+        type: 'openCommitDiff',
+        repoRoot: REPO,
+        hash: normalHash,
+        path: 'legacy/old.ts',
+        status: 'deleted',
+      },
+    ]);
+
+    // Collapsing and expanding again reuses the loaded file list.
+    await clearPosted(page);
+    await normalRow.click();
+    assert.equal(await page.locator('.hist-files').count(), 0);
+    await normalRow.click();
+    assert.equal(await page.locator('.hist-file-row').count(), 3);
+    assert.deepEqual(await posted(page), []);
+
+    // Empty commits report no file changes.
+    const emptyHash = '3'.repeat(40);
+    await clearPosted(page);
+    await page.locator(`.hist-row[data-hash="${emptyHash}"]`).click();
+    await send(page, { type: 'commitFiles', repoRoot: REPO, hash: emptyHash, files: [] });
+    assert.match(await page.locator('.hist-files-state.empty').innerText(), /No file changes in this commit/);
+
+    await send(page, { type: 'locale', locale: 'zh' });
+    assert.equal(await page.locator('.hist-files-title').first().innerText(), '更改的文件');
+    assert.match(
+      await page.locator(`.hist-row[data-hash="${normalHash}"]`).getAttribute('title'),
+      /点击查看此提交更改的文件/,
+    );
     assert.equal(errors.length, 0);
     await browser.close();
   });

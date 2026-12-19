@@ -6,6 +6,7 @@ import { absolutePathFor, runGitBuffer } from '../core/git';
 import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
   parseNativeGitObjectUri,
+  readCommitChangedFiles,
   readCommitSummary,
   readHistoryLog,
   readMergeCommitFiles,
@@ -37,7 +38,8 @@ import type {
   GitViewLastCommit,
   GitViewState,
   HistoryActiveRepo,
-  HistoryMergeFileInfo,
+  HistoryCommitFileInfo,
+  HistoryFileStatus,
   HistoryState,
   PullStrategy as ProtocolPullStrategy,
   RemoteStartAction,
@@ -1432,11 +1434,65 @@ export class AppController implements vscode.Disposable {
     return { repos, activeRepoRoot: snapshot.root, active };
   }
 
-  async loadHistoryMergeFiles(root: string, hash: string): Promise<HistoryMergeFileInfo[]> {
+  async loadHistoryCommitFiles(root: string, hash: string): Promise<HistoryCommitFileInfo[]> {
     if (!this.manager.getSnapshot(root)) {
       throw new Error('Repository not found.');
     }
-    return readMergeCommitFiles(root, hash);
+    const summary = await readCommitSummary(root, hash);
+    if (summary.parents.length > 1) {
+      return readMergeCommitFiles(root, hash);
+    }
+    return readCommitChangedFiles(root, hash);
+  }
+
+  async openHistoryCommitDiff(
+    root: string,
+    hash: string,
+    relPath: string,
+    oldPath?: string,
+    status?: HistoryFileStatus,
+  ): Promise<void> {
+    try {
+      if (!this.manager.getSnapshot(root)) {
+        throw new Error('Repository not found.');
+      }
+      const summary = await readCommitSummary(root, hash);
+      const parent = summary.parents[0];
+      const gitUri = (abs: string, ref: string): vscode.Uri =>
+        vscode.Uri.file(abs).with({
+          scheme: 'git',
+          query: JSON.stringify({ path: abs, ref }),
+        });
+      const emptySide = async (filePath: string): Promise<vscode.Uri> => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'git-rebased-history-'));
+        const ext = path.extname(filePath) || '.txt';
+        const target = path.join(dir, `empty${ext}`);
+        await fs.writeFile(target, '');
+        return vscode.Uri.file(target);
+      };
+      const fileStatus = status ?? 'modified';
+      let originalUri: vscode.Uri;
+      let modifiedUri: vscode.Uri;
+      if (fileStatus === 'added' || !parent) {
+        originalUri = await emptySide(relPath);
+        modifiedUri = gitUri(absolutePathFor(root, relPath), summary.hash);
+      } else if (fileStatus === 'deleted') {
+        originalUri = gitUri(absolutePathFor(root, oldPath ?? relPath), parent);
+        modifiedUri = await emptySide(relPath);
+      } else {
+        originalUri = gitUri(absolutePathFor(root, oldPath ?? relPath), parent);
+        modifiedUri = gitUri(absolutePathFor(root, relPath), summary.hash);
+      }
+      const title = this.t('host.history.diff.title', {
+        file: posixBaseName(relPath),
+        commit: summary.shortHash,
+      });
+      await vscode.commands.executeCommand('vscode.diff', originalUri, modifiedUri, title, {
+        preview: true,
+      });
+    } catch (error) {
+      this.showError(error);
+    }
   }
 
   async openHistoryMergeReview(root: string, hash: string, relPath: string): Promise<void> {

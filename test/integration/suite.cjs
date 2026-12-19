@@ -757,7 +757,7 @@ async function run() {
     assert.equal(historyState.active.commits[0].subject, 'history merge commit');
     assert.equal(historyState.active.commits[0].parents.length, 2);
 
-    const handledFiles = await controller.loadHistoryMergeFiles(repo, mergeHash);
+    const handledFiles = await controller.loadHistoryCommitFiles(repo, mergeHash);
     assert.deepEqual(
       handledFiles.map((file) => [file.path, file.status]),
       [['merge-history.txt', 'modified']],
@@ -789,8 +789,32 @@ async function run() {
     assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), true);
     controller.historyReviewPanels.close(repo, mergeHash, 'merge-history.txt');
     assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), false);
-    // Native Git history diff: a git: diff opened from a merge commit node can jump to three-pane review.
+    // Normal commits expose changed files and open in the system two-pane diff.
     const parentHash = git(repo, ['rev-parse', 'HEAD^1']).trim();
+    const normalFiles = await controller.loadHistoryCommitFiles(repo, parentHash);
+    assert.deepEqual(
+      normalFiles.map((file) => [file.path, file.status]),
+      [['merge-history.txt', 'added']],
+    );
+    const tabsBeforeNormalDiff = new Set(tabLabels());
+    await controller.openHistoryCommitDiff(
+      repo,
+      parentHash,
+      'merge-history.txt',
+      undefined,
+      'added',
+    );
+    await waitFor(
+      () =>
+        tabLabels().some(
+          (label) => label.includes('merge-history.txt') && !tabsBeforeNormalDiff.has(label),
+        ),
+      5000,
+      'native two-pane diff for normal commit',
+    );
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+    // Native Git history diff: a git: diff opened from a merge commit node can jump to three-pane review.
     const diffPath = path.join(repo, 'merge-history.txt');
     const gitUriFor = (ref) =>
       vscode.Uri.file(diffPath).with({
