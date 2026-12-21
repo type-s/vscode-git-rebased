@@ -587,3 +587,135 @@ export function historyChangedFilesFixture() {
     { path: 'legacy/old.ts', name: 'old.ts', directory: 'legacy', status: 'deleted' },
   ];
 }
+
+export function branchesFixture() {
+  return {
+    repos: [
+      { root: '/Users/idea/IdeaProjects/demo', name: 'demo' },
+      { root: '/Users/idea/IdeaProjects/intellij-platform', name: 'intellij-platform' },
+    ],
+    activeRepoRoot: '/Users/idea/IdeaProjects/demo',
+    active: {
+      root: '/Users/idea/IdeaProjects/demo',
+      name: 'demo',
+      detached: false,
+      currentBranch: 'feature/git-sidebar',
+      operationKind: 'none',
+      canAbort: false,
+      local: [
+        {
+          name: 'feature/git-sidebar',
+          current: true,
+          upstream: 'origin/feature/git-sidebar',
+          ahead: 2,
+          behind: 0,
+          gone: false,
+          shortHash: '1111111',
+          subject: 'feat: add sidebar quick actions',
+          date: '2026-12-18T10:00:00+08:00',
+        },
+        {
+          name: 'main',
+          current: false,
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 1,
+          gone: false,
+          shortHash: '2222222',
+          subject: 'chore: release',
+          date: '2026-12-17T09:00:00+08:00',
+        },
+        {
+          name: 'legacy/old-branch',
+          current: false,
+          ahead: 0,
+          behind: 0,
+          gone: false,
+          shortHash: '3333333',
+          subject: 'old work',
+          date: '2026-12-10T08:00:00+08:00',
+        },
+        {
+          name: 'gone-branch',
+          current: false,
+          upstream: 'origin/gone-branch',
+          ahead: 0,
+          behind: 0,
+          gone: true,
+          shortHash: '4444444',
+          subject: 'tracking gone',
+          date: '2026-12-09T08:00:00+08:00',
+        },
+      ],
+      remote: [
+        {
+          remote: 'origin',
+          branch: 'feature/git-sidebar',
+          displayName: 'origin/feature/git-sidebar',
+          ref: 'refs/remotes/origin/feature/git-sidebar',
+          currentUpstream: true,
+          localExists: true,
+          shortHash: '1111111',
+          subject: 'feat: add sidebar quick actions',
+          date: '2026-12-18T10:00:00+08:00',
+        },
+        {
+          remote: 'origin',
+          branch: 'main',
+          displayName: 'origin/main',
+          ref: 'refs/remotes/origin/main',
+          currentUpstream: false,
+          localExists: true,
+          shortHash: '2222222',
+          subject: 'chore: release',
+          date: '2026-12-17T09:00:00+08:00',
+        },
+        {
+          remote: 'origin',
+          branch: 'remote-only',
+          displayName: 'origin/remote-only',
+          ref: 'refs/remotes/origin/remote-only',
+          currentUpstream: false,
+          localExists: false,
+          shortHash: '5555555',
+          subject: 'remote feature',
+          date: '2026-12-16T09:00:00+08:00',
+        },
+        {
+          remote: 'upstream',
+          branch: 'develop',
+          displayName: 'upstream/develop',
+          ref: 'refs/remotes/upstream/develop',
+          currentUpstream: false,
+          localExists: false,
+          shortHash: '6666666',
+          subject: 'upstream dev',
+          date: '2026-12-15T09:00:00+08:00',
+        },
+      ],
+    },
+  };
+}
+
+export function branchesDetachedFixture() {
+  const state = branchesFixture();
+  state.active.detached = true;
+  state.active.currentBranch = '';
+  state.active.currentCommitShort = 'abcdef1';
+  for (const branch of state.active.local) {
+    branch.current = false;
+  }
+  state.active.remote = state.active.remote.map((branch) => ({
+    ...branch,
+    currentUpstream: false,
+  }));
+  return state;
+}
+
+export function branchesNoRepoFixture() {
+  return {
+    repos: [],
+    activeRepoRoot: undefined,
+    active: undefined,
+  };
+}

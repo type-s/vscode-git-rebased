@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A VS Code extension that brings the JetBrains IDE Git workflow to Visual Studio Code. It adds a conflict list, a three-pane merge editor, a remote manager, a Git sidebar with a commit tool window, and a project switcher menu for recent projects and open-window switching. Quick Fetch / Pull / Push / Commit buttons are also placed directly on VS Code's built-in Source Control view and editor title bar (and optionally on the status bar, off by default).
+A VS Code extension that brings the JetBrains IDE Git workflow to Visual Studio Code. It adds a conflict list, a three-pane merge editor, remote and branch managers, a Git sidebar with a commit tool window, and a project switcher menu for recent projects and open-window switching. Quick Fetch / Pull / Push / Commit buttons are also placed directly on VS Code's built-in Source Control view and editor title bar (and optionally on the status bar, off by default).
 
 ![Merge Revisions window](docs/images/merge-dark-en.png)
 
@@ -63,6 +63,16 @@ When you open a file under a merge commit in VS Code's built-in Source Control G
 
 ![Git history and merge review](docs/images/history-dark-en.png)
 
+### Branch management
+
+Open the **Branches** drawer in the **Git Rebased** sidebar from the branch pill at the top of the Git view, the Git view title bar, the commit options menu, or **Git Rebased: Show Branches**. The drawer uses compact single-line file-list rows and lists **Local Branches** and **Remote Branches** as two collapsible sections with current and upstream badges and upstream ahead/behind status. The current branch is marked by the highlighted row, so single-repository workspaces omit the repository/current-branch header; a repository switcher row appears only in multi-repository workspaces, and detached HEAD shows a small detached label. The view title bar has a search icon that opens the branch filter and a refresh icon; Esc clears the filter first and then closes it.
+
+- **Quick checkout**: click the arrow icon button at the end of a branch row or double-click a branch. Remote branches create a local tracking branch when no local branch with that name exists; if a local branch with the name already exists, it is switched to.
+- **Conflict handling**: if switching would overwrite local changes, a prompt over the drawer lists the affected files and offers **Stash and Switch** (stashes tracked and untracked changes, switches, then restores them; if restoring conflicts, the Conflicts dialog opens) or **Discard and Switch** (drops local changes, cannot be undone). While a merge, rebase, cherry-pick, revert or other operation with conflicts is in progress, switching is blocked with a prompt to open the Conflicts dialog.
+- Local changes that do not conflict with the target branch are carried over by Git as usual.
+
+![Branches drawer](docs/images/branches-dark-en.png)
+
 ### Quick actions on the native Git UI
 
 The same Fetch / Pull / Push / Commit actions are appended to VS Code's built-in Git interface. The built-in Git extension is not modified or replaced; these are ordinary contributed commands and menu items placed next to its own actions.
@@ -116,7 +126,7 @@ From the VS Code Marketplace, search for **Git Rebased** (publisher `thinkdream`
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.6.7.vsix
+code --install-extension git-rebased-0.7.0.vsix
 ```
 
 To run from source, open this folder in VS Code and use the **Run Extension (Demo Repo)** launch configuration. It builds the extension and opens `.demo-repo`, which contains sample hard, simple and binary conflicts. `pnpm run demo:repo` recreates that folder. `pnpm run watch` starts a watch build.
@@ -157,6 +167,8 @@ To run from source, open this folder in VS Code and use the **Run Extension (Dem
 | `Git Rebased: Pull` | Quick action: pull with `gitRebased.pullStrategy` |
 | `Git Rebased: Push` | Quick action: push the current branch |
 | `Git Rebased: Commit...` | Quick action: open the Git sidebar and focus the message box |
+| `Git Rebased: Show Branches` | Focus the Branches drawer in the Git Rebased sidebar |
+| `Git Rebased: Refresh Branches` | Refresh repositories and reload the Branches drawer |
 | `Git Rebased: Manage Remotes...` | Open the Git Remotes dialog |
 | `Git Rebased: Add Remote...` | Open the Git Remotes dialog with Define Remote |
 | `Git Rebased: Refresh Remotes` | Refresh the Remotes view and dialog |

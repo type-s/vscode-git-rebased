@@ -30,6 +30,7 @@ async function main() {
       remotes: 'src/webview/remotes.ts',
       gitview: 'src/webview/gitview.ts',
       history: 'src/webview/history.ts',
+      branches: 'src/webview/branches.ts',
     },
     outdir: 'dist/webview',
     bundle: true,

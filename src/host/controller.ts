@@ -5,6 +5,12 @@ import { promises as fs } from 'node:fs';
 import { absolutePathFor, runGitBuffer } from '../core/git';
 import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
+  BranchCheckoutError,
+  branchTargetLabel,
+  checkoutBranch,
+  readBranches,
+} from '../core/branches';
+import {
   parseNativeGitObjectUri,
   readCommitChangedFiles,
   readCommitSummary,
@@ -30,6 +36,11 @@ import {
   type Translator,
 } from '../shared/i18n';
 import type {
+  BranchCheckoutStatus,
+  BranchCheckoutStrategy,
+  BranchCheckoutTarget,
+  BranchRepoState,
+  BranchesState,
   ConflictFileInfo,
   ConflictsState,
   GitChangeStatus,
@@ -41,6 +52,7 @@ import type {
   HistoryCommitFileInfo,
   HistoryFileStatus,
   HistoryState,
+  OperationKind,
   PullStrategy as ProtocolPullStrategy,
   RemoteStartAction,
   RemotesState,
@@ -56,6 +68,7 @@ import { HistoryReviewPanels } from './historyReviewPanel';
 import { HistoryViewProvider } from './historyViewProvider';
 import { OpenWindowsRegistry, type OpenWindowInfo } from './openWindows';
 import { currentWorkspaceProject, RecentProjectsStore } from './recentProjectsStore';
+import { BranchesViewProvider } from './branchesViewProvider';
 import { RemotesPanel } from './remotesPanel';
 import { RemotesTreeProvider, type RemotesTreeNode } from './remotesTree';
 import { RepoManager, type RefreshReason, type RepoSnapshot } from './repoManager';
@@ -68,6 +81,17 @@ export interface NativeMergeDiffTarget {
   root: string;
   commit: string;
   path: string;
+}
+
+export interface BranchCheckoutOutcome {
+  status: BranchCheckoutStatus;
+  branch?: string;
+  createdTracking?: boolean;
+  successMessage?: string;
+  conflicts?: string[];
+  operation?: OperationKind;
+  warning?: string;
+  error?: string;
 }
 
 function emptyConflictsState(): ConflictsState {
@@ -123,6 +147,7 @@ export class AppController implements vscode.Disposable {
   readonly mergePanels: MergePanels;
   readonly treeProvider: ConflictsTreeProvider;
   readonly remotesPanel: RemotesPanel;
+  readonly branchesViewProvider: BranchesViewProvider;
   readonly remotesTreeProvider: RemotesTreeProvider;
   readonly gitViewProvider: GitViewProvider;
   readonly historyViewProvider: HistoryViewProvider;
@@ -173,6 +198,7 @@ export class AppController implements vscode.Disposable {
       showCollapseAll: true,
     });
     this.remotesPanel = new RemotesPanel(this, this.extensionUri);
+    this.branchesViewProvider = new BranchesViewProvider(this, this.extensionUri);
     this.remotesTreeProvider = new RemotesTreeProvider(this);
     this.remotesTreeView = vscode.window.createTreeView('gitRebased.remotesView', {
       treeDataProvider: this.remotesTreeProvider,
@@ -223,6 +249,9 @@ export class AppController implements vscode.Disposable {
         webviewOptions: { retainContextWhenHidden: true },
       }),
       vscode.window.registerWebviewViewProvider('gitRebased.historyView', this.historyViewProvider, {
+        webviewOptions: { retainContextWhenHidden: true },
+      }),
+      vscode.window.registerWebviewViewProvider('gitRebased.branchesView', this.branchesViewProvider, {
         webviewOptions: { retainContextWhenHidden: true },
       }),
       vscode.window.tabGroups.onDidChangeTabs(() => {
@@ -309,6 +338,7 @@ export class AppController implements vscode.Disposable {
     this.mergePanels.closeAll();
     this.conflictsPanels.closeAll();
     this.remotesPanel.dispose();
+    this.branchesViewProvider.dispose();
     this.gitViewProvider.dispose();
     this.historyViewProvider.dispose();
     this.historyReviewPanels.closeAll();
@@ -402,6 +432,7 @@ export class AppController implements vscode.Disposable {
     this.updateGitWidget();
     this.conflictsPanels.updateAll();
     this.remotesPanel.update();
+    this.branchesViewProvider.update();
     this.gitViewProvider.update();
     this.historyViewProvider.update();
     for (const snapshot of snapshots) {
@@ -475,6 +506,7 @@ export class AppController implements vscode.Disposable {
         this.conflictsPanels.updateLocale();
         this.mergePanels.updateLocale();
         this.remotesPanel.updateLocale();
+        this.branchesViewProvider.updateLocale();
         this.gitViewProvider.updateLocale();
         this.historyViewProvider.updateLocale();
         this.historyReviewPanels.updateLocale();
@@ -1053,6 +1085,153 @@ export class AppController implements vscode.Disposable {
       return;
     }
     await this.showConflicts(snapshot.root);
+  }
+
+  // -------------------------------------------------------------------------
+  // Git branches dialog
+  // -------------------------------------------------------------------------
+
+  async buildBranchesState(): Promise<BranchesState> {
+    const snapshots = [...this.manager.getSnapshots()].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.root.localeCompare(b.root),
+    );
+    const repos = snapshots.map((snapshot) => ({ root: snapshot.root, name: snapshot.name }));
+    const snapshot = this.activeGitViewSnapshot();
+    if (!snapshot) {
+      return { repos };
+    }
+    const data = await readBranches(snapshot.root);
+    const active: BranchRepoState = {
+      root: snapshot.root,
+      name: snapshot.name,
+      detached: data.detached,
+      currentBranch: data.currentBranch,
+      ...(data.currentCommitShort ? { currentCommitShort: data.currentCommitShort } : {}),
+      operationKind: snapshot.inspection.operation.kind,
+      canAbort: snapshot.inspection.operation.canAbort,
+      local: data.local,
+      remote: data.remote,
+    };
+    return { repos, activeRepoRoot: snapshot.root, active };
+  }
+
+  async branchCheckout(
+    root: string,
+    target: BranchCheckoutTarget,
+    strategy: BranchCheckoutStrategy,
+  ): Promise<BranchCheckoutOutcome> {
+    if (!this.requireTrusted()) {
+      return { status: 'error', error: this.t('host.untrusted') };
+    }
+    if (!this.manager.getSnapshot(root)) {
+      return { status: 'error', error: this.t('host.noRepo') };
+    }
+    const effectiveStrategy: BranchCheckoutStrategy =
+      strategy === 'smart' || strategy === 'force' ? strategy : 'direct';
+    try {
+      const result = await checkoutBranch(root, target, effectiveStrategy);
+      await this.manager.refresh('action');
+      const successMessage =
+        result.createdTracking && result.upstream
+          ? this.t('host.branches.switchedTracking', {
+              branch: result.branch,
+              upstream: result.upstream,
+            })
+          : this.t('host.branches.switched', { branch: result.branch });
+      let warning: string | undefined;
+      if (result.stashConflictPaths?.length) {
+        warning = this.t('host.branches.stashConflict', { branch: result.branch });
+        const fresh = this.manager.getSnapshot(root);
+        if (fresh && fresh.unresolved.length > 0) {
+          await this.showConflicts(root);
+        }
+      } else if (result.warning) {
+        warning = this.t('host.branches.stashRestoreWarning', {
+          branch: result.branch,
+          message: result.warning,
+        });
+      }
+      return {
+        status: 'ok',
+        branch: result.branch,
+        createdTracking: result.createdTracking,
+        successMessage,
+        ...(warning ? { warning } : {}),
+        ...(result.stashConflictPaths?.length
+          ? { conflicts: result.stashConflictPaths }
+          : {}),
+      };
+    } catch (error) {
+      await this.manager.refresh('action').catch(() => undefined);
+      if (error instanceof BranchCheckoutError) {
+        switch (error.code) {
+          case 'CONFLICT':
+            return {
+              status: 'conflict',
+              conflicts: error.conflictPaths,
+            };
+          case 'BLOCKED':
+            return {
+              status: 'blocked',
+              operation: error.operationKind ?? 'generic',
+            };
+          case 'NOT_FOUND':
+            return {
+              status: 'error',
+              error: this.t('host.branches.error.notFound', {
+                branch: branchTargetLabel(target),
+              }),
+            };
+          default:
+            return {
+              status: 'error',
+              error: this.t('host.branches.error.switch', { message: error.message }),
+            };
+        }
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: 'error',
+        error: this.t('host.branches.error.switch', { message }),
+      };
+    }
+  }
+
+  async commandManageBranches(arg?: unknown): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    await this.manager.refresh('command');
+    if (this.manager.getSnapshots().length === 0) {
+      void vscode.window.showInformationMessage(this.t('host.noRepo'));
+      return;
+    }
+    const root = this.repoRootFromArg(arg);
+    if (root && this.manager.getSnapshot(root)) {
+      this.selectGitViewRepo(root);
+    }
+    await this.focusBranchesView();
+  }
+
+  async focusBranchesView(): Promise<void> {
+    try {
+      await vscode.commands.executeCommand('gitRebased.branchesView.focus');
+    } catch {
+      await vscode.commands.executeCommand('workbench.view.extension.gitRebased');
+    }
+  }
+
+  async commandRefreshBranches(): Promise<void> {
+    await this.refresh('command');
+    this.branchesViewProvider.update(true);
+  }
+
+  async commandFilterBranches(): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    await this.focusBranchesView();
+    this.branchesViewProvider.focusFilter();
   }
 
   // -------------------------------------------------------------------------
@@ -2182,6 +2361,7 @@ export class AppController implements vscode.Disposable {
       this.gitViewRepoRoot = root;
       this.gitViewProvider.update();
       this.historyViewProvider.update();
+      this.branchesViewProvider.update();
       this.updateGitWidget();
     }
   }

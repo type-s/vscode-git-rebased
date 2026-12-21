@@ -1,6 +1,6 @@
 {
   "displayName": "Git Rebased — Merge Conflicts & Git Sidebar",
-  "description": "JetBrains-style Git workflow: Conflicts list, three-pane Merge Revisions window, read-only merge history review, graphical remotes manager, and a Git sidebar with Commit tool window plus native one-click Fetch / Pull / Push / Commit buttons.",
+  "description": "JetBrains-style Git workflow: Conflicts list, three-pane Merge Revisions window, read-only merge history review, graphical remotes and branch managers, and a Git sidebar with Commit tool window plus native one-click Fetch / Pull / Push / Commit buttons.",
   "capabilities.untrusted": "Running Git commands and resolving conflicts requires workspace trust.",
   "command.showConflicts": "Show Conflicts",
   "command.resolveFile": "Resolve Manually...",
@@ -57,5 +57,9 @@
   "command.openHistoryView": "Show Git History",
   "command.history.refresh": "Refresh Git History",
   "view.history.name": "History",
-  "command.history.reviewNativeMerge": "Open Merge Review (Three-Pane)"
+  "command.history.reviewNativeMerge": "Open Merge Review (Three-Pane)",
+  "command.branches.manage": "Show Branches",
+  "view.branches.name": "Branches",
+  "command.branches.filter": "Filter Branches",
+  "command.branches.refresh": "Refresh Branches"
 }

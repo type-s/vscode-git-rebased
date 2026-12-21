@@ -71,12 +71,19 @@
   max-width: 60%;
   min-width: 0;
   padding: 2px 8px 2px 6px;
+  border: none;
   border-radius: 11px;
   background: var(--jb-accent-soft);
   color: var(--jb-fg-strong);
+  font-family: inherit;
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.gv-branch-pill:hover {
+  background: color-mix(in srgb, var(--jb-accent) 26%, var(--jb-bg));
 }
 
 .gv-branch-pill .icon-wrap,
