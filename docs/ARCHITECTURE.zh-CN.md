@@ -16,7 +16,7 @@ src/host（VS Code API）─────┘   src/webview（浏览器打包产�
 
 - `src/core` 与 `src/shared` **不依赖** VS Code 或 DOM（`src/shared/protocol.ts` 仅引用核心层的类型）。它们可以运行在 Node、Vitest 以及浏览器打包产物中。
 - `src/host` 只能运行在 Node/VS Code 宿主中，由 esbuild 打包为 `dist/extension.js`（`platform: node`、`format: cjs`，`vscode` 作为 external）。
-- `src/webview` 只运行在浏览器中，打包为 `dist/webview/conflicts.{js,css}`、`dist/webview/merge.{js,css}`、`dist/webview/remotes.{js,css}`、`dist/webview/gitview.{js,css}` 与 `dist/webview/history.{js,css}`。冲突与合并产物各自包含一份纯合并引擎副本，因此编辑与冲突操作即时完成且无需联网；远程仓库与历史记录产物只需要共享规则与协议代码，Git 侧边栏产物还包含纯文件树构建辅助模块。
+- `src/webview` 只运行在浏览器中，打包为 `dist/webview/conflicts.{js,css}`、`dist/webview/merge.{js,css}`、`dist/webview/remotes.{js,css}`、`dist/webview/gitview.{js,css}`、`dist/webview/history.{js,css}` 与 `dist/webview/branches.{js,css}`。冲突与合并产物各自包含一份纯合并引擎副本，因此编辑与冲突操作即时完成且无需联网；远程仓库、历史记录与分支视图产物只需要共享规则与协议代码，Git 侧边栏产物还包含纯文件树构建辅助模块。
 
 ## 1. 合并引擎（`src/core/mergeEngine.ts`、`src/core/diff.ts`）
 
@@ -125,6 +125,12 @@ src/host（VS Code API）─────┘   src/webview（浏览器打包产�
 - `readWorktreeStatus(root)` 运行 `git status --porcelain=v2 -z --branch --untracked-files=all` 与 `git log -1 --format=...`，生成 `{ branch, detached, hasHead, upstream?, ahead, behind, files, lastCommit? }`。`parsePorcelainV2Status` 是纯解析器，处理分支头（`# branch.oid`、`branch.head`、`branch.upstream`、`branch.ab`）、普通更改（`1 `）、带 NUL 分隔原路径的重命名/复制（`2 `）、未合并条目（`u ` → `conflicted`）与未跟踪文件（`? ` → `untracked`）。每个文件包含 `{ path, origPath?, status, staged, hasUnstaged }`，列表按路径排序。
 - `commitChanges(root, { message, amend, paths, forceAll })` 会修剪并校验提交消息、重新读取最新工作区状态、拒绝未解决冲突与空选择（修改上次提交除外），先将已暂存但未选中的文件取消暂存（首个提交前使用 `git rm --cached`），再用 `git add -A -- <path>` 暂存每个选中路径（重命名只传新路径），最后执行 `git commit [--amend] -m <message>`。返回 `{ hash, shortHash, subject, message }`，失败时抛出带稳定错误码的 `OperationError`（`EMPTY_MESSAGE`、`NO_CHANGES`、`UNRESOLVED_CONFLICTS`、`DETACHED_HEAD`、`NO_REMOTE`）。
 - `pushChanges(root)` 要求处于分支上（分离 HEAD 会被拒绝），有上游时执行 `git push`，否则选择 `origin`（或第一个远程仓库）执行 `git push --set-upstream -- <remote> <branch>`，返回 `{ pushed, branch, remote?, setUpstream }`。`pullChanges(root, strategy)` 将 `merge` / `rebase` / `ff-only` 映射为 `git pull --no-rebase` / `--rebase` / `--ff-only`。`fetchAllRemotes(root)` 要求至少有一个远程仓库，并带超时执行 `git fetch --all`。`rollbackPaths(root, paths)` 会删除未跟踪文件、移除新增并暂存的文件（`git rm -f` 加删除文件）、通过 `git restore --source=HEAD --staged --worktree -- <path>` 恢复已跟踪文件（已暂存的重命名会删除新路径并恢复原路径），并拒绝冲突路径。
+
+### 3.3 分支管理（`src/core/branches.ts`）
+
+- `readBranches(root)` 为 `refs/heads` 与 `refs/remotes` 运行 NUL 分隔格式的 `git for-each-ref`，并结合 `readRemotes` 与 `git symbolic-ref --short -q HEAD`。纯解析函数 `parseLocalBranchRefs`（从 `%(HEAD)` 获取当前标记，解析 upstream、`%(upstream:track,nobracket)` 的 `ahead`/`behind`/`gone`、subject、日期）与 `parseRemoteBranchRefs`（跳过 `origin/HEAD` 之类的符号引用，依据配置的远程名称拆分 `remote`/`branch`，计算 `currentUpstream` 与 `localExists`，`origin` 优先再按字母排序）便于单元测试。本地分支排序时当前分支置顶。
+- `checkoutBranch(root, target, strategy)` 解析目标（本地为 `refs/heads/<name>`；远程为 `refs/remotes/<remote>/<branch>`，不存在同名本地分支时创建跟踪分支，否则切换到已有本地分支）。它先读取 `HEAD`，并在 `inspectRepo` 检测到进行中的操作或未解决冲突时拒绝切换（`BLOCKED` 并带操作类型）。`direct` 执行 `git switch`（或 `git switch --create <local> --track <remote>/<branch>`），覆盖类错误由 `parseCheckoutConflictPaths` 解析为带 `CONFLICT` 与文件列表的 `BranchCheckoutError`。`smart` 使用 `git stash push --include-untracked` 暂存，切换后用 `git stash pop --index` 恢复，仅在索引冲突时回退到普通 `git stash pop`；恢复产生的冲突作为 `stashConflictPaths` 返回。`force` 在切换前执行 `git reset --hard HEAD` 与 `git clean -fd`。其他失败映射为 `NOT_FOUND` 或 `FAILED`。
+- `AppController.branchCheckout` 将这些结果映射给 Webview：`ok`（附本地化消息；存在暂存恢复冲突时还会刷新并打开冲突对话框）、带路径的 `conflict`、带操作类型的 `blocked` 或 `error`。成功切换始终触发 `manager.refresh('action')`，从而更新所有视图。
 
 ## 4. 扩展宿主（`src/host/`）
 
@@ -271,6 +277,12 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 - `HistoryReviewPanels` 为每个 `(repo, commit, file)` 打开一个复用 `merge` 产物的只读 Webview 面板，处理 `ready`、`close` 与 `locale`；`gitRebased.openHistoryView` 聚焦历史记录视图，`gitRebased.history.refresh` 刷新仓库并重新加载该视图。
 - **原生历史差异桥接**：VS Code 内置源代码管理图形会把历史节点变更打开为普通差异 / 多差异编辑器，其 `git:` URI 的 query 携带 `{ path, ref }` JSON（内置 Git 扩展中的 `Ke`）。`parseNativeGitObjectUri` 只接受提交哈希形式的 ref；`AppController.activeNativeMergeTargets()` 在标签页/编辑器变化时检查当前标签页输入（`TabInputTextDiff` 或按结构识别的多差异 `textDiffs` 列表），通过 `snapshotForFile` 解析仓库，并用带缓存的 `readCommitSummary` 验证修改侧 ref 是合并提交且其父提交包含原始侧 ref。结果驱动 `gitRebased.nativeMergeReviewAvailable` 上下文键与 `gitRebased.history.reviewNativeMerge`（在可用时贡献到 `editor/title`），直接打开被查看文件的只读三栏查看，多文件差异时弹出快速选择。历史节点右键菜单本身仍属于 proposed API（`scm/historyItem/context`），因此采用这个稳定的编辑器标题栏入口。
 
+### 4.10 分支视图（`BranchesViewProvider` 与控制器）
+
+- `BranchesViewProvider` 是 Git Rebased 活动栏侧边栏中的 Webview 视图（`gitRebased.branchesView`），与 Git、历史记录视图并列。命令 `gitRebased.branches.manage` 聚焦该视图（从 Git 侧边栏分支徽标 / 设置菜单打开时还会固定对应仓库）；`gitRebased.branches.filter` 聚焦该视图并发送 `focusFilter`（在 Webview 发送 `ready` 之前会排队等待），用于显示并聚焦搜索输入框；`gitRebased.branches.refresh` 刷新仓库并重新加载该视图。`AppController.buildBranchesState()` 将共享固定仓库（`activeGitViewSnapshot`）与 `readBranches`、快照操作状态及仓库列表组合。
+- 提供器发送 `init`/`update`/`locale`/`focusFilter`，在快照变化时防抖重建状态，视图隐藏时跳过更新、重新可见时刷新，并支持 `refresh`、`selectRepo`（与 Git / 历史记录视图共享）、`checkout`（返回带结果与最新状态的 `checkoutResult`）与 `resolveConflicts`（打开冲突对话框）。检出结果携带目标与策略，使抽屉页能够显示冲突提示、出错后重试，或在成功后关闭提示并显示 Toast。
+- 由于 VS Code 的 Webview 视图只在显示时解析，从分支徽标、工具栏或命令面板聚焦视图时会按需初始化；抽屉常驻左侧边栏，不再打开独立的编辑器标签页。清单贡献包括 `gitRebased.branchesView` 视图、Git 视图标题栏 / 命令面板中的 `gitRebased.branches.manage`，以及分支视图标题栏中的 `gitRebased.branches.filter`（搜索图标）与 `gitRebased.branches.refresh`。
+
 ## 5. Webview（`src/webview/`）
 
 ### 5.1 冲突对话框（`conflicts.ts`）
@@ -325,6 +337,12 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 - 点击任意提交行切换展开状态并按需发送 `loadCommitFiles`；`commitFiles` 响应填充文件列表或显示带“重试”的内联错误。合并提交的文件发送 `openMergeReview`（只读三栏查看），普通提交更改的文件发送 `openCommitDiff`（系统原生两栏差异）。切换仓库发送 `selectRepo`，语言变化时重绘，空仓库/无仓库状态均已本地化。
 - 颜色与表面来自 `src/webview/styles/history.css`，基于 `base.css` 中的共享主题变量。
 
+### 5.6 分支抽屉页（`branches.ts`）
+
+- `BranchesApp` 保存 `BranchesState`、筛选文本、筛选栏是否展开（`filterOpen`，默认隐藏，由标题栏搜索命令发送的 `focusFilter` 消息显示）、各分区折叠状态（**本地分支** / **远程分支**）、模态状态（`conflict` 或 `blocked`）、待处理检出请求（请求 id、目标、策略）以及保留筛选输入焦点的重绘逻辑。由于运行在较窄的侧边栏 Webview 视图中，布局为可选的头部行、可选的带清空 / 关闭图标按钮的筛选栏、单一滚动区域内上下堆叠的两个可折叠分区，以及紧凑的底部提示（视图标题栏提供标题、搜索图标与刷新图标，不再有独立窗口标题栏或关闭按钮）。单仓库工作区省略头部行（当前分支已通过高亮行标记）；多仓库工作区仅显示仓库切换按钮；分离 HEAD 时额外显示紧凑的分离标记。Esc 会先清空非空筛选，再次按下关闭筛选栏。
+- 分支行采用类似文件列表的紧凑单行布局（行高 26px、分区标题 28px）：本地分支行显示分支 / 当前勾选图标、名称、当前徽标、元数据中的上游名称与 `↑N` 领先 / `↓N` 落后或上游已删除提示（没有跟踪信息时改为提交主题），以及纯图标检出按钮（`arrow-right`，通过 `aria-label` / 提示说明操作）；远程分支行显示完整名称、匹配当前上游时的上游徽标、提交主题元数据与相同的图标检出按钮（已有同名本地分支时通过提示说明）。完整名称、跟踪信息与提交主题可通过行或文本元素提示查看。双击行同样触发检出。远程目标以 `kind: 'remote'` 携带远程名与分支名发送。
+- 忙碌状态禁用所有检出按钮，并在被点击的行或弹窗中显示加载动画。`conflict` 结果在抽屉上方打开模态框列出将被覆盖的文件，提供**暂存并切换**（smart）、**丢弃并切换**（force，带不可撤销警告）与**取消**，错误内联显示并允许重试。`blocked` 结果打开模态框说明有操作进行中，提供**解决冲突...**（发送 `resolveConflicts`）与关闭。Toast 报告成功与暂存恢复警告；Esc 可取消可取消的模态框。颜色使用 `base.css` 共享主题变量，样式位于 `src/webview/styles/branches.css`。
+
 ## 6. 国际化
 
 - `src/shared/i18n.ts` 保存完整的 `en` 与 `zh` 文案表（按英文键做类型约束）、`{placeholder}` 格式化函数以及 `.one/.other` 复数辅助函数，供宿主消息与 Webview 共用。
@@ -333,9 +351,9 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 
 ## 7. 测试策略
 
-1. **Vitest 单元测试** —— diff 辅助函数、合并引擎分类/决策、简单冲突字符合并、自动合并、文档编辑基础操作、折叠、序列化/恢复；文件树构建/嵌套/排序/收集（`test/changeTree.test.ts`）；历史日志解析、合并提交处理文件识别、普通提交更改文件列表（含重命名/根提交）与查看内容加载（`test/history.test.ts`）；文本元数据；Git 输出解析；真实临时 Git 仓库上的合并/变基/拣选/还原/二进制/修改-删除流程；远程仓库配置解析/排序、名称校验、URL 检查，以及基于本地裸仓库的添加/重命名/修改 URL/移除/获取；Porcelain v2 状态解析、工作区状态读取、选择性/修改上次提交、推送与上游设置、拉取策略、获取全部与还原（`test/operations.test.ts`）。
-2. **UI 冒烟测试**（`scripts/ui-smoke.mjs`，Git 视图用例位于 `test/ui/gitview-ui-tests.mjs`）—— 构建真实 Webview，在 Chrome 中通过 Playwright 与模拟的 VS Code API 加载，覆盖所有按钮、菜单、快捷键、编辑路径、语言切换与二进制模式，以及 Git 远程仓库对话框、定义远程仓库校验/URL 检查/重试流程、移除确认、获取弹窗、多仓库布局、键盘快捷键，Git 侧边栏（标题/跟踪、快捷操作、待处理状态、操作结果与 Toast、选择性提交、提交并推送、修改上次提交的预填/恢复、历史、草稿、文件选择、工具栏、右键菜单、分组复选框/半选、折叠、平铺/文件树显示模式切换及文件夹折叠与三态复选框和已保存状态恢复、冲突与操作横幅、设置菜单、仓库切换、空状态与运行时语言切换），以及 Git 历史视图与只读合并结果查看（提交列表与标签、懒加载提交文件与重试及加载更多、普通提交更改文件调用原生差异、合并处理文件打开三栏查看、仓库切换、语言、空/分离状态、只读三栏布局与二进制查看）。
-3. **扩展宿主集成测试**（`test/integration/`）—— 启动真实 VS Code 与冲突仓库，验证扩展激活、自动打开冲突对话框、命令执行、部分进度持久化、还原、暂存、完成合并/变基、中止、语言切换、二进制冲突，远程仓库流程（对话框 Webview 就绪、URL 检查、带获取的添加、重命名 + 修改 URL、通过侧边栏命令获取、移除与本地化对话框标题），针对本地裸仓库 origin 的 Git 侧边栏流程（Webview 就绪、状态构建、获取、拉取快进、选择性提交、修改上次提交、提交并推送、推送、拉取策略设置，以及拉取冲突的检测/阻止/中止），以及原生界面集成（`gitRebased` 侧边栏视图与 `scm/title`、`scm/repository`、`editor/title` 的清单贡献；`gitRebased.quick.fetch` / `push` / `pull` 往返；`gitRebased.quick.commit` 聚焦视图）以及 Git 历史流程（历史记录视图就绪、合并提交状态、处理文件列表、普通提交更改文件列表、查看初始化内容、查看面板就绪与关闭、普通提交的原生两栏差异，以及识别原生 `git:` 差异标签页为合并目标并打开三栏查看）。
+1. **Vitest 单元测试** —— diff 辅助函数、合并引擎分类/决策、简单冲突字符合并、自动合并、文档编辑基础操作、折叠、序列化/恢复；文件树构建/嵌套/排序/收集（`test/changeTree.test.ts`）；历史日志解析、合并提交处理文件识别、普通提交更改文件列表（含重命名/根提交）与查看内容加载（`test/history.test.ts`）；分支引用解析、检出冲突、智能 / 强制检出与操作进行中阻止切换（`test/branches.test.ts`）；文本元数据；Git 输出解析；真实临时 Git 仓库上的合并/变基/拣选/还原/二进制/修改-删除流程；远程仓库配置解析/排序、名称校验、URL 检查，以及基于本地裸仓库的添加/重命名/修改 URL/移除/获取；Porcelain v2 状态解析、工作区状态读取、选择性/修改上次提交、推送与上游设置、拉取策略、获取全部与还原（`test/operations.test.ts`）。
+2. **UI 冒烟测试**（`scripts/ui-smoke.mjs`，Git 视图用例位于 `test/ui/gitview-ui-tests.mjs`）—— 构建真实 Webview，在 Chrome 中通过 Playwright 与模拟的 VS Code API 加载，覆盖所有按钮、菜单、快捷键、编辑路径、语言切换与二进制模式，以及 Git 远程仓库对话框、定义远程仓库校验/URL 检查/重试流程、移除确认、获取弹窗、多仓库布局、键盘快捷键，Git 侧边栏（标题/跟踪、快捷操作、待处理状态、操作结果与 Toast、选择性提交、提交并推送、修改上次提交的预填/恢复、历史、草稿、文件选择、工具栏、右键菜单、分组复选框/半选、折叠、平铺/文件树显示模式切换及文件夹折叠与三态复选框和已保存状态恢复、冲突与操作横幅、设置菜单、仓库切换、空状态与运行时语言切换），以及 Git 历史视图与只读合并结果查看（提交列表与标签、懒加载提交文件与重试及加载更多、普通提交更改文件调用原生差异、合并处理文件打开三栏查看、仓库切换、语言、空/分离状态、只读三栏布局与二进制查看），以及分支侧边栏抽屉视图（可折叠的本地 / 远程列表与筛选、跟踪徽标、本地 / 远程直接检出、含智能 / 强制 / 取消 / 重试的冲突提示、阻止提示、仓库切换、语言、分离 HEAD / 空状态及 Git 侧边栏分支徽标）。
+3. **扩展宿主集成测试**（`test/integration/`）—— 启动真实 VS Code 与冲突仓库，验证扩展激活、自动打开冲突对话框、命令执行、部分进度持久化、还原、暂存、完成合并/变基、中止、语言切换、二进制冲突，远程仓库流程（对话框 Webview 就绪、URL 检查、带获取的添加、重命名 + 修改 URL、通过侧边栏命令获取、移除与本地化对话框标题），针对本地裸仓库 origin 的 Git 侧边栏流程（Webview 就绪、状态构建、获取、拉取快进、选择性提交、修改上次提交、提交并推送、推送、拉取策略设置，以及拉取冲突的检测/阻止/中止），以及原生界面集成（`gitRebased` 侧边栏视图与 `scm/title`、`scm/repository`、`editor/title` 的清单贡献；`gitRebased.quick.fetch` / `push` / `pull` 往返；`gitRebased.quick.commit` 聚焦视图）以及 Git 历史流程（历史记录视图就绪、合并提交状态、处理文件列表、普通提交更改文件列表、查看初始化内容、查看面板就绪与关闭、普通提交的原生两栏差异，以及识别原生 `git:` 差异标签页为合并目标并打开三栏查看）和分支流程（分支侧边栏视图就绪、本地 / 远程分支列表、本地切换、远程跟踪检出、脏工作区冲突检测与强制检出）。
 
 ## 8. 向更多 JetBrains Git 功能扩展
 

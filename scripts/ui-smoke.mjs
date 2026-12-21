@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { openHarness as rawOpenHarness, conflictFixture, mergeFixture, remotesFixture, remotesNoOriginFixture, remotesMultiRepoFixture } from '../test/ui/fixtures.mjs';
 import { runGitViewTests } from '../test/ui/gitview-ui-tests.mjs';
 import { runHistoryTests } from '../test/ui/history-ui-tests.mjs';
+import { runBranchesTests } from '../test/ui/branches-ui-tests.mjs';
 
 const openBrowsers = [];
 async function openHarness(...args) {
@@ -979,6 +980,12 @@ await runGitViewTests({ test, openHarness, send, posted, clearPosted });
 // ---------------------------------------------------------------------------
 
 await runHistoryTests({ test, openHarness, send, posted, clearPosted });
+
+// ---------------------------------------------------------------------------
+// Git branches dialog
+// ---------------------------------------------------------------------------
+
+await runBranchesTests({ test, openHarness, send, posted, clearPosted });
 
 console.log('\nAll UI smoke tests finished.');
 process.exit(results.some((r) => !r.ok) ? 1 : 0);

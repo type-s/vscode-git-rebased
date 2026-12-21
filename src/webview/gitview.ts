@@ -488,14 +488,17 @@ class GitViewApp {
       row1.append(h('span', 'gv-repo-name', active.name));
     }
     row1.append(h('div', 'spacer'));
-    const branchPill = h('span', 'gv-branch-pill');
-    branchPill.title = active.detached
-      ? this.tr('gitview.branch.detached')
-      : active.branch;
+    const branchPill = h('button', 'gv-branch-pill');
+    branchPill.type = 'button';
+    branchPill.id = 'gv-branch-btn';
+    const branchLabel = active.detached ? this.tr('gitview.branch.detached') : active.branch;
+    branchPill.title = `${branchLabel} — ${this.tr('gitview.tip.branches')}`;
     branchPill.append(icon('branch'));
-    branchPill.append(
-      h('span', 'gv-branch-name', active.detached ? this.tr('gitview.branch.detached') : active.branch),
-    );
+    branchPill.append(h('span', 'gv-branch-name', branchLabel));
+    branchPill.addEventListener('click', (event) => {
+      event.stopPropagation();
+      postToHost({ type: 'manageBranches', repoRoot: active.root });
+    });
     row1.append(branchPill);
     header.append(row1);
 
@@ -1500,6 +1503,11 @@ class GitViewApp {
     }
     entries.push(
       'separator',
+      {
+        label: this.tr('gitview.settings.branches'),
+        icon: 'branch',
+        onClick: () => postToHost({ type: 'manageBranches', repoRoot: active.root }),
+      },
       {
         label: this.tr('gitview.settings.manageRemotes'),
         icon: 'cloud',

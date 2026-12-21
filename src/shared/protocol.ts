@@ -313,7 +313,97 @@ export type GitViewToHost =
   | { type: 'resolveFile'; repoRoot: string; path: string }
   | { type: 'resolveConflicts'; repoRoot: string }
   | { type: 'manageRemotes' }
+  | { type: 'manageBranches'; repoRoot?: string }
   | { type: 'setPullStrategy'; strategy: PullStrategy };
+
+// ---------------------------------------------------------------------------
+// Git branches dialog
+// ---------------------------------------------------------------------------
+
+export interface LocalBranchInfo {
+  name: string;
+  current: boolean;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  gone: boolean;
+  shortHash: string;
+  subject: string;
+  date: string;
+}
+
+export interface RemoteBranchInfo {
+  remote: string;
+  branch: string;
+  displayName: string;
+  ref: string;
+  currentUpstream: boolean;
+  localExists: boolean;
+  shortHash: string;
+  subject: string;
+  date: string;
+}
+
+export type BranchCheckoutTarget =
+  | { kind: 'local'; name: string }
+  | { kind: 'remote'; remote: string; branch: string };
+
+export type BranchCheckoutStrategy = 'direct' | 'smart' | 'force';
+
+export interface BranchRepoState {
+  root: string;
+  name: string;
+  detached: boolean;
+  currentBranch: string;
+  currentCommitShort?: string;
+  operationKind: OperationKind;
+  canAbort: boolean;
+  local: LocalBranchInfo[];
+  remote: RemoteBranchInfo[];
+}
+
+export interface BranchesState {
+  repos: GitViewRepoRef[];
+  activeRepoRoot?: string;
+  active?: BranchRepoState;
+}
+
+export type BranchesToHost =
+  | { type: 'ready' }
+  | { type: 'refresh' }
+  | { type: 'selectRepo'; root: string }
+  | {
+      type: 'checkout';
+      requestId: number;
+      repoRoot: string;
+      target: BranchCheckoutTarget;
+      strategy: BranchCheckoutStrategy;
+    }
+  | { type: 'resolveConflicts'; repoRoot: string };
+
+export type BranchCheckoutStatus = 'ok' | 'conflict' | 'blocked' | 'error';
+
+export type BranchesToWebview =
+  | { type: 'init'; locale: Locale; state: BranchesState }
+  | { type: 'update'; state: BranchesState }
+  | { type: 'locale'; locale: Locale }
+  | { type: 'notice'; notice: Notice }
+  | { type: 'focusFilter' }
+  | {
+      type: 'checkoutResult';
+      requestId: number;
+      status: BranchCheckoutStatus;
+      repoRoot: string;
+      target: BranchCheckoutTarget;
+      state: BranchesState;
+      branch?: string;
+      createdTracking?: boolean;
+      successMessage?: string;
+      conflicts?: string[];
+      operation?: OperationKind;
+      warning?: string;
+      error?: string;
+    };
 
 // ---------------------------------------------------------------------------
 // Git history view

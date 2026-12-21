@@ -634,6 +634,7 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
         'Merge',
         'Rebase',
         'Fast-forward only',
+        'Branches...',
         'Manage Remotes...',
         'Refresh',
       ],

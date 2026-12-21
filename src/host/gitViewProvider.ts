@@ -208,6 +208,9 @@ export class GitViewProvider implements vscode.WebviewViewProvider, vscode.Dispo
         case 'manageRemotes':
           await this.controller.commandManageRemotes();
           break;
+        case 'manageBranches':
+          await this.controller.commandManageBranches(message.repoRoot);
+          break;
         case 'setPullStrategy':
           await this.controller.setGitViewPullStrategy(message.strategy);
           this.update();

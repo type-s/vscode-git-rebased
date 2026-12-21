@@ -13,6 +13,7 @@ import {
   historyFixture,
   historyMergeFilesFixture,
   historyReviewFixture,
+  branchesFixture,
   rootDir,
 } from '../test/ui/fixtures.mjs';
 
@@ -139,5 +140,19 @@ await history('history-dark-en', 'dark', 'en', true);
 await history('history-dark-zh', 'dark', 'zh', true);
 await review('merge-review-dark-en', 'dark', 'en');
 await review('merge-review-dark-zh', 'dark', 'zh');
+
+async function branches(name, theme, locale) {
+  const { browser, page, errors } = await openHarness('branches', { width: 380, height: 760, theme });
+  const state = branchesFixture();
+  state.repos = state.repos.slice(0, 1);
+  await page.evaluate(({ locale, state }) => window.__send({ type: 'init', locale, state }), { locale, state });
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: path.join(outDir, `${name}.png`) });
+  await browser.close();
+  if (errors.length) console.error(name, errors);
+}
+
+await branches('branches-dark-en', 'dark', 'en');
+await branches('branches-dark-zh', 'dark', 'zh');
 
 console.log('docs screenshots done');

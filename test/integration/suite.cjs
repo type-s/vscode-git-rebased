@@ -855,6 +855,123 @@ async function run() {
     assert.equal(controller.historyReviewPanels.isOpen(repo, mergeHash, 'merge-history.txt'), true);
     controller.historyReviewPanels.close(repo, mergeHash, 'merge-history.txt');
     console.log('[integration] git history flow ok');
+
+    // 17. Branch management sidebar view: local/remote lists, checkout, conflict prompt.
+    git(repo, ['checkout', '-q', 'main']);
+    await controller.refresh('command');
+    git(repo, ['branch', 'local-switch']);
+    git(clone, ['fetch', '-q', 'origin']);
+    git(clone, ['checkout', '-q', '-b', 'remote-switch', 'origin/main']);
+    fs.writeFileSync(path.join(clone, 'remote-switch.txt'), 'remote branch\n');
+    git(clone, ['add', '-A']);
+    git(clone, ['commit', '-qm', 'remote switch branch']);
+    git(clone, ['push', '-q', 'origin', 'remote-switch']);
+    await controller.gitViewFetch(repo);
+    await controller.refresh('command');
+
+    assert.ok(
+      historyContrib.commands.some((c) => c.command === 'gitRebased.branches.manage'),
+      'missing branches dialog command',
+    );
+    assert.ok(
+      historyContrib.commands.some((c) => c.command === 'gitRebased.branches.filter'),
+      'missing branches filter command',
+    );
+    assert.deepEqual(
+      historyContrib.menus['view/title']
+        .filter((menu) => menu.when === 'view == gitRebased.branchesView')
+        .map((menu) => menu.command),
+      ['gitRebased.branches.filter', 'gitRebased.branches.refresh'],
+      'branches view title should offer search and refresh icons',
+    );
+    await vscode.commands.executeCommand('gitRebased.branches.manage');
+    await waitFor(
+      () => controller.branchesViewProvider.isReady(),
+      10000,
+      'Git Branches dialog webview ready',
+    );
+    await vscode.commands.executeCommand('gitRebased.branches.filter');
+    let branchesState = await controller.buildBranchesState();
+    assert.equal(branchesState.active.root, repo);
+    assert.equal(branchesState.active.currentBranch, 'main');
+    assert.ok(
+      branchesState.active.local.some((branch) => branch.name === 'main' && branch.current),
+      'current branch should be listed as local branch',
+    );
+    assert.ok(
+      branchesState.active.local.some(
+        (branch) => branch.name === 'local-switch' && !branch.current,
+      ),
+      'local branch should be listed',
+    );
+    const remoteSwitch = branchesState.active.remote.find(
+      (branch) => branch.displayName === 'origin/remote-switch',
+    );
+    assert.ok(remoteSwitch, 'remote branch should be listed');
+    assert.equal(remoteSwitch.localExists, false);
+
+    const localOutcome = await controller.branchCheckout(
+      repo,
+      { kind: 'local', name: 'local-switch' },
+      'direct',
+    );
+    assert.equal(localOutcome.status, 'ok');
+    assert.equal(localOutcome.branch, 'local-switch');
+    assert.equal(git(repo, ['symbolic-ref', '--short', 'HEAD']).trim(), 'local-switch');
+
+    const remoteOutcome = await controller.branchCheckout(
+      repo,
+      { kind: 'remote', remote: 'origin', branch: 'remote-switch' },
+      'direct',
+    );
+    assert.equal(remoteOutcome.status, 'ok');
+    assert.equal(remoteOutcome.branch, 'remote-switch');
+    assert.equal(remoteOutcome.createdTracking, true);
+    assert.equal(git(repo, ['symbolic-ref', '--short', 'HEAD']).trim(), 'remote-switch');
+    assert.equal(
+      git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).trim(),
+      'origin/remote-switch',
+    );
+
+    const backOutcome = await controller.branchCheckout(
+      repo,
+      { kind: 'local', name: 'main' },
+      'direct',
+    );
+    assert.equal(backOutcome.status, 'ok');
+    fs.writeFileSync(path.join(repo, 'branch-conflict.txt'), 'base\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'branch base']);
+    git(repo, ['branch', 'branch-target']);
+    fs.writeFileSync(path.join(repo, 'branch-conflict.txt'), 'main version\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'main branch change']);
+    fs.writeFileSync(path.join(repo, 'branch-conflict.txt'), 'dirty change\n');
+    await controller.refresh('command');
+
+    const conflictOutcome = await controller.branchCheckout(
+      repo,
+      { kind: 'local', name: 'branch-target' },
+      'direct',
+    );
+    assert.equal(conflictOutcome.status, 'conflict');
+    assert.deepEqual(conflictOutcome.conflicts, ['branch-conflict.txt']);
+    assert.equal(git(repo, ['symbolic-ref', '--short', 'HEAD']).trim(), 'main');
+
+    const forceOutcome = await controller.branchCheckout(
+      repo,
+      { kind: 'local', name: 'branch-target' },
+      'force',
+    );
+    assert.equal(forceOutcome.status, 'ok');
+    assert.equal(git(repo, ['symbolic-ref', '--short', 'HEAD']).trim(), 'branch-target');
+    assert.equal(
+      fs.readFileSync(path.join(repo, 'branch-conflict.txt'), 'utf8'),
+      'base\n',
+    );
+    branchesState = await controller.buildBranchesState();
+    assert.equal(branchesState.active.currentBranch, 'branch-target');
+    console.log('[integration] branches flow ok');
   } finally {
     for (const dir of extraDirs) {
       fs.rmSync(dir, { recursive: true, force: true });

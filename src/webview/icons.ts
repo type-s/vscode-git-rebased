@@ -13,6 +13,7 @@ export type IconName =
   | 'lock'
   | 'arrow-up'
   | 'arrow-down'
+  | 'arrow-right'
   | 'apply'
   | 'double-right'
   | 'double-left'
@@ -63,6 +64,7 @@ const ICONS: Record<IconName, string> = {
   lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',
   'arrow-up': '<path d="M8 13V3M4.5 6.5L8 3l3.5 3.5"/>',
   'arrow-down': '<path d="M8 3v10M4.5 9.5L8 13l3.5-3.5"/>',
+  'arrow-right': '<path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/>',
   apply: '<path d="M2 4.2h5.5M2 8h3.8M2 11.8h5.5"/><path d="M11 2.8v10.4M8.5 10.5L11 13l2.5-2.5"/>',
   'double-right': '<path d="M3.2 4l4 4-4 4M8.4 4l4 4-4 4"/>',
   'double-left': '<path d="M12.8 4l-4 4 4 4M7.6 4l-4 4 4 4"/>',
