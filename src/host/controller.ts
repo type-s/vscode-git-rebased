@@ -1842,6 +1842,11 @@ export class AppController implements vscode.Disposable {
     this.historyViewProvider.update(true);
   }
 
+  async commandScrollHistoryToTop(): Promise<void> {
+    await this.focusHistoryView();
+    this.historyViewProvider.scrollToTop();
+  }
+
   updateGitWidget(): void {
     const state = this.buildGitViewState();
     const active = state.active;

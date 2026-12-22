@@ -745,9 +745,20 @@ async function run() {
       historyContrib.views.gitRebased.some((v) => v.id === 'gitRebased.historyView'),
       'history view should live in the Git Rebased sidebar container',
     );
-    for (const id of ['gitRebased.openHistoryView', 'gitRebased.history.refresh']) {
+    for (const id of [
+      'gitRebased.openHistoryView',
+      'gitRebased.history.refresh',
+      'gitRebased.history.scrollToTop',
+    ]) {
       assert.ok(historyContrib.commands.some((c) => c.command === id), `missing command ${id}`);
     }
+    assert.deepEqual(
+      historyContrib.menus['view/title']
+        .filter((menu) => menu.when === 'view == gitRebased.historyView')
+        .map((menu) => menu.command),
+      ['gitRebased.history.scrollToTop', 'gitRebased.history.refresh'],
+      'history view title should offer scroll-to-top and refresh icons',
+    );
 
     const historyState = await controller.buildHistoryState(2);
     assert.equal(historyState.active.root, repo);
@@ -780,6 +791,7 @@ async function run() {
       10000,
       'Git history webview to send ready',
     );
+    await vscode.commands.executeCommand('gitRebased.history.scrollToTop');
     await controller.openHistoryMergeReview(repo, mergeHash, 'merge-history.txt');
     await waitFor(
       () => controller.historyReviewPanels.isReady(repo, mergeHash, 'merge-history.txt'),

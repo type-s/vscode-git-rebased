@@ -57,7 +57,7 @@ While a merge or rebase is in progress, file checkboxes are disabled and all com
 
 ### Git history and merge review
 
-The **History** view lists commits reachable from the current branch with refs, author, date and a merge badge. Use **Load more** for older commits and the header dropdown to switch repositories. Expand any commit to list its files. Normal commits show changed files (including renames; root commits show all added files) and clicking a file opens it in VS Code's native two-pane diff editor. Merge commits list the files handled by that merge—files whose merged result differs from all parents plus files modified on both sides since the merge base—and clicking a file opens a read-only three-pane **Merge Review** window with the first parent on the left, the merge result in the center and the second parent on the right. Binary merge files show a notice instead of text panes. The History view title bar has a Refresh button, the Git view title bar has a History button, and **Git Rebased: Show Git History** focuses the view.
+The **History** view lists commits reachable from the current branch as compact single-line rows showing the subject and short hash. Author, date, merge label and branch/tag refs are shown in the row hover tooltip and in the expanded commit details. Use **Load more** for older commits. Single-repository workspaces show the commit list directly; multi-repository workspaces add only a repository switcher row, and detached HEAD shows a compact detached label. Expand any commit to show its details and files. Normal commits show changed files (including renames; root commits show all added files) and clicking a file opens it in VS Code's native two-pane diff editor. Merge commits list the files handled by that merge—files whose merged result differs from all parents plus files modified on both sides since the merge base—and clicking a file opens a read-only three-pane **Merge Review** window with the first parent on the left, the merge result in the center and the second parent on the right. Binary merge files show a notice instead of text panes. The History view title bar has a **Scroll to Top** button and a Refresh button, the Git view title bar has a History button, and **Git Rebased: Show Git History** focuses the view.
 
 When you open a file under a merge commit in VS Code's built-in Source Control Graph (or view the commit's changes) and the native diff editor appears, its title bar shows **Open Merge Review (Three-Pane)**. Clicking it opens that file in the read-only three-pane review; for a multi-diff editor a quick pick lets you choose the file. The history node context menu itself is not available to third-party extensions on stable VS Code (proposed API), so this editor action is used instead.
 
@@ -126,7 +126,7 @@ From the VS Code Marketplace, search for **Git Rebased** (publisher `thinkdream`
 ```bash
 pnpm install
 pnpm run package
-code --install-extension git-rebased-0.7.0.vsix
+code --install-extension git-rebased-0.7.1.vsix
 ```
 
 To run from source, open this folder in VS Code and use the **Run Extension (Demo Repo)** launch configuration. It builds the extension and opens `.demo-repo`, which contains sample hard, simple and binary conflicts. `pnpm run demo:repo` recreates that folder. `pnpm run watch` starts a watch build.
@@ -163,6 +163,7 @@ To run from source, open this folder in VS Code and use the **Run Extension (Dem
 | `Git Rebased: Show Git History` | Focus the History view |
 | `Git Rebased: Open Merge Review (Three-Pane)` | Open the file in the active native merge-commit diff in the read-only three-pane review |
 | `Git Rebased: Refresh Git History` | Refresh repositories and reload the History view |
+| `Git Rebased: Scroll History to Top` | Scroll the History commit list back to the top |
 | `Git Rebased: Fetch All Remotes` | Quick action: `git fetch --all` |
 | `Git Rebased: Pull` | Quick action: pull with `gitRebased.pullStrategy` |
 | `Git Rebased: Push` | Quick action: push the current branch |

@@ -17,6 +17,7 @@ import { buildWebviewHtml, webviewOptions } from './webviewHtml';
 export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
   private ready = false;
+  private scrollTopPending = false;
   private limit = HISTORY_PAGE_SIZE;
   private updateTimer: NodeJS.Timeout | null = null;
   private updateSeq = 0;
@@ -99,6 +100,14 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
+  scrollToTop(): void {
+    if (this.ready && this.view) {
+      void this.postMessage({ type: 'scrollToTop' });
+      return;
+    }
+    this.scrollTopPending = true;
+  }
+
   private async pushState(kind: 'init' | 'update'): Promise<void> {
     const seq = ++this.updateSeq;
     try {
@@ -129,6 +138,10 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
         case 'ready':
           this.ready = true;
           await this.pushState('init');
+          if (this.scrollTopPending && this.ready && this.view) {
+            this.scrollTopPending = false;
+            await this.postMessage({ type: 'scrollToTop' });
+          }
           break;
         case 'refresh':
           await this.controller.refresh('command');

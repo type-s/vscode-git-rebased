@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -232,6 +232,14 @@
         "command": "gitRebased.history.refresh",
         "title": "%command.history.refresh%",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "gitRebased.history.scrollToTop",
+        "title": "%command.history.scrollToTop%",
+        "icon": {
+          "light": "media/scroll-to-top-light.svg",
+          "dark": "media/scroll-to-top-dark.svg"
+        }
       },
       {
         "command": "gitRebased.history.reviewNativeMerge",
@@ -479,9 +487,14 @@
           "group": "navigation@2"
         },
         {
-          "command": "gitRebased.history.refresh",
+          "command": "gitRebased.history.scrollToTop",
           "when": "view == gitRebased.historyView",
           "group": "navigation@1"
+        },
+        {
+          "command": "gitRebased.history.refresh",
+          "when": "view == gitRebased.historyView",
+          "group": "navigation@2"
         }
       ],
       "scm/title": [
