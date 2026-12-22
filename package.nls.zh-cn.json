@@ -56,6 +56,7 @@
   "command.projects.useTitleBar": "将项目切换按钮移到标题栏",
   "command.openHistoryView": "显示 Git 历史",
   "command.history.refresh": "刷新 Git 历史",
+  "command.history.scrollToTop": "回到历史顶部",
   "view.history.name": "历史记录",
   "command.history.reviewNativeMerge": "以三栏查看合并结果",
   "command.branches.manage": "显示分支",

@@ -107,6 +107,7 @@ await gitview('gitview-settings-dark-en', 'dark', 'en', gitViewFixture(), async 
 async function history(name, theme, locale, expanded) {
   const { browser, page, errors } = await openHarness('history', { width: 380, height: 720, theme });
   const state = historyFixture();
+  state.repos = state.repos.slice(0, 1);
   await page.evaluate(({ locale, state }) => window.__send({ type: 'init', locale, state }), { locale, state });
   await page.waitForTimeout(120);
   if (expanded) {

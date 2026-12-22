@@ -56,6 +56,7 @@
   "command.projects.useTitleBar": "Use Project Switcher in Title Bar",
   "command.openHistoryView": "Show Git History",
   "command.history.refresh": "Refresh Git History",
+  "command.history.scrollToTop": "Scroll History to Top",
   "view.history.name": "History",
   "command.history.reviewNativeMerge": "Open Merge Review (Three-Pane)",
   "command.branches.manage": "Show Branches",

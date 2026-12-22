@@ -55,6 +55,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<GitReb
   register('gitRebased.openGitView', () => app.commandOpenGitView());
   register('gitRebased.openHistoryView', () => app.commandOpenHistoryView());
   register('gitRebased.history.refresh', () => app.commandRefreshHistory());
+  register('gitRebased.history.scrollToTop', () => app.commandScrollHistoryToTop());
   register('gitRebased.history.reviewNativeMerge', () => app.commandReviewNativeMerge());
   register('gitRebased.quick.fetch', (arg) => app.commandQuickFetch(arg));
   register('gitRebased.quick.pull', (arg) => app.commandQuickPull(arg));

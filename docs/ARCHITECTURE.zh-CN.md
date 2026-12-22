@@ -273,7 +273,7 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 - 合并提交处理过的文件来自 `readMergeCommitFiles(root, hash)`：组合差异（`git diff-tree --cc -r --name-only --no-commit-id -z <merge>`）与自 `git merge-base <parent1> <parent2>` 以来两侧都修改过的文件取并集，因此完全采用某一侧解决的冲突和手动合并修改都会被包含。状态取自合并结果相对第一父提交的差异（`--no-renames`）；与第一父提交完全相同的文件默认为 `modified`。非合并提交返回空列表。
 - 普通提交的文件来自 `readCommitChangedFiles(root, hash)`：执行 `git diff-tree -r --name-status --no-commit-id -z --find-renames <parent> <hash>`（根提交使用 `--root`），并将重命名解析为 `oldPath`。`AppController.loadHistoryCommitFiles` 将合并提交交给 `readMergeCommitFiles`，其余提交交给 `readCommitChangedFiles`。`openHistoryCommitDiff` 为父提交与提交侧构造 `git:` 对象 URI（某一侧不存在时使用空临时文件，如新增、删除或根提交文件），并通过 `vscode.diff` 打开系统两栏差异。
 - `loadMergeReviewInputs(root, commit, path)` 分别从第一父提交、第二父提交和合并提交加载文件（`ls-tree -z` + `cat-file blob`），解码 UTF-8 行并检测含 NUL 字节的二进制文件。`RepoManager.buildHistoryMergeReviewInit` 将其组装为 `MergeInitState`，设置 `mode: 'review'` 与 `review: { commit, shortHash, subject, parents }`；`baseText` 保存历史合并结果，`leftText` 为第一父提交，`rightText` 为第二父提交。
-- `HistoryViewProvider` 是 Git Rebased 容器中的 Webview 视图（`gitRebased.historyView`）。它发送 `init`/`update`/`locale`，处理 `refresh`、`selectRepo`（与 Git 视图共用固定仓库）、`loadMore`（每页 50 条，上限 1000）、按需 `loadCommitFiles`（Webview 按提交缓存结果）、`openMergeReview` 与 `openCommitDiff`。状态重建使用序号防并发，带防抖并在视图隐藏时跳过；视图可见性变化、快照变化与活动编辑器变化会触发更新。
+- `HistoryViewProvider` 是 Git Rebased 容器中的 Webview 视图（`gitRebased.historyView`）。它发送 `init`/`update`/`locale`/`scrollToTop`，处理 `refresh`、`selectRepo`（与 Git 视图共用固定仓库）、`loadMore`（每页 50 条，上限 1000）、按需 `loadCommitFiles`（Webview 按提交缓存结果）、`openMergeReview` 与 `openCommitDiff`。状态重建使用序号防并发，带防抖并在视图隐藏时跳过；视图可见性变化、快照变化与活动编辑器变化会触发更新。`HistoryViewProvider.scrollToTop()` 在 Webview 就绪时立即发送 `scrollToTop`，否则排队到收到 `ready` 后发送；`gitRebased.history.scrollToTop`（历史记录视图标题栏中刷新按钮旁、带顶部横线的回到顶部专用 SVG 图标）聚焦视图并调用它。
 - `HistoryReviewPanels` 为每个 `(repo, commit, file)` 打开一个复用 `merge` 产物的只读 Webview 面板，处理 `ready`、`close` 与 `locale`；`gitRebased.openHistoryView` 聚焦历史记录视图，`gitRebased.history.refresh` 刷新仓库并重新加载该视图。
 - **原生历史差异桥接**：VS Code 内置源代码管理图形会把历史节点变更打开为普通差异 / 多差异编辑器，其 `git:` URI 的 query 携带 `{ path, ref }` JSON（内置 Git 扩展中的 `Ke`）。`parseNativeGitObjectUri` 只接受提交哈希形式的 ref；`AppController.activeNativeMergeTargets()` 在标签页/编辑器变化时检查当前标签页输入（`TabInputTextDiff` 或按结构识别的多差异 `textDiffs` 列表），通过 `snapshotForFile` 解析仓库，并用带缓存的 `readCommitSummary` 验证修改侧 ref 是合并提交且其父提交包含原始侧 ref。结果驱动 `gitRebased.nativeMergeReviewAvailable` 上下文键与 `gitRebased.history.reviewNativeMerge`（在可用时贡献到 `editor/title`），直接打开被查看文件的只读三栏查看，多文件差异时弹出快速选择。历史节点右键菜单本身仍属于 proposed API（`scm/historyItem/context`），因此采用这个稳定的编辑器标题栏入口。
 
@@ -333,7 +333,7 @@ VS Code 没有向扩展开放标题栏下拉菜单 API，因此项目切换做�
 
 ### 5.5 Git 历史视图（`history.ts`）
 
-- `HistoryApp` 保存宿主下发的 `HistoryState`、按提交的展开状态、已加载的合并文件列表、加载/错误集合、`loadMore` 进行中标记以及焦点/滚动恢复目标。`render()` 重建标题（多仓库时显示仓库下拉、分支徽标、已加载提交数）、提交行（合并提交显示折叠箭头/合并图标/合并标记，含分支标签、短哈希、作者、日期）以及展开合并提交下的内联文件列表；`hasMore` 为真时显示**加载更多**。
+- `HistoryApp` 保存宿主下发的 `HistoryState`、按提交的展开状态、已加载的合并文件列表、加载/错误集合、`loadMore` 进行中标记以及焦点/滚动恢复目标。`render()` 重建可选的头部行（仅在多仓库工作区显示仓库切换按钮，或在分离 HEAD 时显示紧凑的分离标记；单仓库工作区没有提交计数、当前分支徽标或头部行）、紧凑单行提交行（折叠箭头/合并图标、主题与短哈希），以及展开后的提交详情和内联文件列表。作者、日期、合并徽标与分支/标签标签显示在行悬停提示和展开后的 `.hist-details` 区域中；`hasMore` 为真时显示**加载更多**，`scrollToTop` 将 `#hist-list` 滚动位置重置为 0。
 - 点击任意提交行切换展开状态并按需发送 `loadCommitFiles`；`commitFiles` 响应填充文件列表或显示带“重试”的内联错误。合并提交的文件发送 `openMergeReview`（只读三栏查看），普通提交更改的文件发送 `openCommitDiff`（系统原生两栏差异）。切换仓库发送 `selectRepo`，语言变化时重绘，空仓库/无仓库状态均已本地化。
 - 颜色与表面来自 `src/webview/styles/history.css`，基于 `base.css` 中的共享主题变量。
 

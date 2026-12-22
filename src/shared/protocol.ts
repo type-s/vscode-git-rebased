@@ -466,6 +466,7 @@ export type HistoryToWebview =
   | { type: 'init'; locale: Locale; state: HistoryState }
   | { type: 'update'; state: HistoryState }
   | { type: 'locale'; locale: Locale }
+  | { type: 'scrollToTop' }
   | {
       type: 'commitFiles';
       repoRoot: string;

@@ -2,7 +2,6 @@ import './styles/base.css';
 import './styles/history.css';
 import {
   createTranslator,
-  translateCount,
   type Locale,
   type MessageKey,
   type Translator,
@@ -85,10 +84,6 @@ class HistoryApp {
     return this.t(key, params);
   }
 
-  private tc(base: string, count: number): string {
-    return translateCount(this.locale, base, count);
-  }
-
   private onHostMessage(message: HistoryToWebview): void {
     switch (message.type) {
       case 'init':
@@ -115,6 +110,13 @@ class HistoryApp {
       case 'notice':
         showToast(message.notice.level, message.notice.message);
         break;
+      case 'scrollToTop': {
+        const list = document.getElementById('hist-list');
+        if (list) {
+          list.scrollTop = 0;
+        }
+        break;
+      }
       case 'commitFiles': {
         const key = `${message.repoRoot}:${message.hash}`;
         this.loadingCommits.delete(key);
@@ -191,7 +193,10 @@ class HistoryApp {
       return;
     }
     const { state, active } = ctx;
-    app.append(this.buildHeader(state, active));
+    const header = this.buildHeader(state, active);
+    if (header) {
+      app.append(header);
+    }
     const list = h('div', 'hist-list');
     list.id = 'hist-list';
     if (!active.hasHead || active.commits.length === 0) {
@@ -243,10 +248,16 @@ class HistoryApp {
     return wrap;
   }
 
-  private buildHeader(state: HistoryState, active: HistoryActiveRepo): HTMLElement {
+  private buildHeader(state: HistoryState, active: HistoryActiveRepo): HTMLElement | null {
+    const showRepoSwitch = state.repos.length > 1;
+    // The commit list already shows the checked-out ref, so the header row is
+    // only needed for repository switching or detached HEAD.
+    if (!showRepoSwitch && !active.detached) {
+      return null;
+    }
     const header = h('div', 'hist-header');
     const row1 = h('div', 'hist-header-row');
-    if (state.repos.length > 1) {
+    if (showRepoSwitch) {
       const repoBtn = h('button', 'hist-repo-btn');
       repoBtn.type = 'button';
       repoBtn.id = 'hist-repo-btn';
@@ -260,21 +271,16 @@ class HistoryApp {
     } else {
       row1.append(h('span', 'hist-repo-name', active.name));
     }
-    row1.append(h('div', 'spacer'));
-    const branchPill = h('span', 'hist-branch-pill');
-    branchPill.append(icon('branch'));
-    branchPill.append(
-      h(
-        'span',
-        'hist-branch-name',
-        active.detached ? this.tr('gitview.branch.detached') : active.branch,
-      ),
-    );
-    row1.append(branchPill);
+    if (active.detached) {
+      row1.append(h('div', 'spacer'));
+      const branchPill = h('span', 'hist-branch-pill');
+      branchPill.append(icon('branch'));
+      branchPill.append(
+        h('span', 'hist-branch-name', this.tr('gitview.branch.detached')),
+      );
+      row1.append(branchPill);
+    }
     header.append(row1);
-    const row2 = h('div', 'hist-sub-row');
-    row2.append(h('span', 'hist-count', this.tc('history.count', active.commits.length)));
-    header.append(row2);
     return header;
   }
 
@@ -302,6 +308,7 @@ class HistoryApp {
   private buildCommitRow(commit: HistoryCommitInfo): HTMLElement {
     const merge = this.isMerge(commit);
     const expanded = this.expanded.has(commit.hash);
+    const dateText = formatHistoryDate(commit.date, this.locale);
     const row = h(
       'div',
       `hist-row${merge ? ' merge' : ''}${expanded ? ' expanded' : ''}`,
@@ -312,7 +319,14 @@ class HistoryApp {
     row.tabIndex = 0;
     row.setAttribute('role', 'button');
     row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    row.title = `${this.tr(merge ? 'history.hint.merge' : 'history.hint.commit')}\n${commit.hash}\n${commit.subject}`;
+    const tooltip = [
+      this.tr(merge ? 'history.hint.merge' : 'history.hint.commit'),
+      commit.subject,
+      [commit.author, dateText].filter(Boolean).join(' · '),
+      commit.refs.map((ref) => ref.replace(' -> ', ' → ')).join(', '),
+      commit.hash,
+    ].filter((line) => Boolean(line));
+    row.title = tooltip.join('\n');
     row.addEventListener('click', () => this.toggleCommit(commit.hash));
     row.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -345,7 +359,13 @@ class HistoryApp {
     hash.title = commit.hash;
     top.append(hash);
     content.append(top);
+    row.append(content);
+    return row;
+  }
 
+  private buildCommitDetails(commit: HistoryCommitInfo): HTMLElement | null {
+    const merge = this.isMerge(commit);
+    const details = h('div', 'hist-details');
     const meta = h('div', 'hist-meta');
     if (commit.author) {
       meta.append(h('span', 'hist-author', commit.author));
@@ -360,8 +380,9 @@ class HistoryApp {
     if (merge) {
       meta.append(h('span', 'hist-badge', this.tr('history.badge.merge')));
     }
-    content.append(meta);
-
+    if (meta.childNodes.length > 0) {
+      details.append(meta);
+    }
     if (commit.refs.length > 0) {
       const refs = h('div', 'hist-refs');
       for (const ref of commit.refs) {
@@ -370,10 +391,9 @@ class HistoryApp {
         chip.title = ref;
         refs.append(chip);
       }
-      content.append(refs);
+      details.append(refs);
     }
-    row.append(content);
-    return row;
+    return details.childNodes.length > 0 ? details : null;
   }
 
   private toggleCommit(hash: string): void {
@@ -415,6 +435,10 @@ class HistoryApp {
     const key = this.commitKey(commit.hash);
     const wrap = h('div', 'hist-files');
     wrap.dataset.hash = commit.hash;
+    const details = this.buildCommitDetails(commit);
+    if (details) {
+      wrap.append(details);
+    }
     wrap.append(
       h(
         'div',

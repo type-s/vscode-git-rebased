@@ -19,43 +19,58 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     const { browser, page, errors } = await openHarness('history', HISTORY_SIZE);
     await initHistory(page, historyFixture());
     assert.equal(await page.locator('.hist-repo-name').innerText(), 'demo');
-    assert.equal(await page.locator('.hist-branch-name').innerText(), 'feature/git-sidebar');
-    assert.equal(await page.locator('.hist-count').innerText(), '4 commits');
+    assert.equal(await page.locator('#hist-repo-btn').count(), 1);
+    // Current branch and commit count are not shown in a header row/pill.
+    assert.equal(await page.locator('.hist-branch-pill').count(), 0);
+    assert.equal(await page.locator('.hist-count').count(), 0);
+    assert.equal(await page.locator('.hist-sub-row').count(), 0);
     assert.equal(await page.locator('.hist-row').count(), 4);
     assert.equal(await page.locator('.hist-row[data-merge="true"]').count(), 1);
     assert.equal(
       await page.locator('.hist-row[data-merge="true"]').getAttribute('aria-expanded'),
       'false',
     );
-    assert.equal(
-      await page.locator('.hist-row[data-merge="true"] .hist-badge').innerText(),
-      'merge',
-    );
-    assert.equal(await page.locator('.hist-row').nth(1).locator('.hist-badge').count(), 0);
-    assert.deepEqual(await page.locator('.hist-ref').allInnerTexts(), [
-      'HEAD → main',
-      'origin/main',
-      'tag: v1.0',
-    ]);
+    const mergeRow = page.locator('.hist-row[data-merge="true"]');
+    assert.equal(await mergeRow.locator('.hist-node.merge').count(), 1);
+    // Collapsed rows show only subject and short hash; details live in tooltip/expansion.
+    assert.equal(await page.locator('.hist-row .hist-meta').count(), 0);
+    assert.equal(await page.locator('.hist-row .hist-badge').count(), 0);
+    assert.equal(await page.locator('.hist-row .hist-ref').count(), 0);
+    const mergeBox = await mergeRow.boundingBox();
+    assert.ok(mergeBox && mergeBox.height <= 27, `expected compact commit row, got ${mergeBox?.height}`);
+    const mergeTooltip = await mergeRow.getAttribute('title');
+    assert.match(mergeTooltip, /Merge commit/);
+    assert.match(mergeTooltip, /Allen Yang/);
+    assert.match(mergeTooltip, /HEAD → main/);
+    assert.match(mergeTooltip, /origin\/main/);
+    assert.match(mergeTooltip, new RegExp(MERGE_HASH));
     assert.match(
       await page.locator('.hist-row').first().locator('.hist-subject').innerText(),
       /Merge branch feature\/merge-work/,
     );
     assert.equal(await page.locator('.hist-row .hist-hash').first().innerText(), '1111111');
-    assert.match(await page.locator('.hist-row .hist-meta').first().innerText(), /Allen Yang/);
+    assert.match(
+      await page.locator(`.hist-row[data-hash="${'3'.repeat(40)}"]`).getAttribute('title'),
+      /tag: v1\.0/,
+    );
     assert.equal(await page.locator('.hist-files').count(), 0);
 
     await clearPosted(page);
-    await page.locator('.hist-row[data-merge="true"]').click();
+    await mergeRow.click();
     assert.deepEqual(await posted(page), [
       { type: 'loadCommitFiles', repoRoot: REPO, hash: MERGE_HASH },
     ]);
-    assert.equal(
-      await page.locator('.hist-row[data-merge="true"]').getAttribute('aria-expanded'),
-      'true',
-    );
+    assert.equal(await mergeRow.getAttribute('aria-expanded'), 'true');
     assert.match(await page.locator('.hist-files-state').innerText(), /Loading files/);
     assert.equal(await page.locator('.hist-spinner').count(), 1);
+    // Expanded details show metadata and refs previously in the row footer/hover.
+    assert.equal(await page.locator('.hist-files .hist-details').count(), 1);
+    assert.match(await page.locator('.hist-details .hist-meta').innerText(), /Allen Yang/);
+    assert.equal(await page.locator('.hist-details .hist-badge').innerText(), 'merge');
+    assert.deepEqual(await page.locator('.hist-details .hist-ref').allInnerTexts(), [
+      'HEAD → main',
+      'origin/main',
+    ]);
     await send(page, {
       type: 'commitFiles',
       repoRoot: REPO,
@@ -99,6 +114,17 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     await page.locator('.hist-row[data-merge="true"]').click();
     assert.equal(await page.locator('.hist-file-row').count(), 2);
     assert.deepEqual(await posted(page), []);
+
+    // The title-bar scroll-to-top command message resets the list scroll position.
+    await page.evaluate(() => {
+      const list = document.getElementById('hist-list');
+      list.style.flex = '0 0 100px';
+      list.style.height = '100px';
+      list.scrollTop = 80;
+    });
+    assert.ok((await page.evaluate(() => document.getElementById('hist-list').scrollTop)) > 0);
+    await send(page, { type: 'scrollToTop' });
+    assert.equal(await page.evaluate(() => document.getElementById('hist-list').scrollTop), 0);
     assert.equal(errors.length, 0);
     await browser.close();
   });
@@ -272,35 +298,38 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     assert.equal(await page.locator('.popover').count(), 0);
 
     await send(page, { type: 'locale', locale: 'zh' });
-    assert.equal(await page.locator('.hist-count').innerText(), '4 个提交');
-    assert.equal(
-      await page.locator('.hist-row[data-merge="true"] .hist-badge').innerText(),
-      '合并',
-    );
+    assert.equal(await page.locator('.hist-count').count(), 0);
+    await page.locator('.hist-row[data-merge="true"]').click();
+    assert.equal(await page.locator('.hist-details .hist-badge').innerText(), '合并');
     assert.equal(await page.locator('#hist-load-more').innerText(), '加载更多');
     assert.match(
       await page.locator('.hist-row[data-merge="true"]').getAttribute('title'),
       /合并提交/,
     );
     await send(page, { type: 'locale', locale: 'en' });
-    assert.equal(await page.locator('.hist-count').innerText(), '4 commits');
+    assert.equal(await page.locator('.hist-details .hist-badge').innerText(), 'merge');
 
     const single = historyFixture();
     single.repos = [single.repos[0]];
     await send(page, { type: 'update', state: single });
     assert.equal(await page.locator('#hist-repo-btn').count(), 0);
-    assert.equal(await page.locator('.hist-header .hist-repo-name').innerText(), 'demo');
+    assert.equal(await page.locator('.hist-header').count(), 0);
+    assert.equal(await page.locator('.hist-header-row').count(), 0);
+    assert.equal(await page.locator('.hist-repo-name').count(), 0);
 
     const detached = historyFixture();
+    detached.repos = [detached.repos[0]];
     detached.active.detached = true;
     detached.active.branch = '';
     await send(page, { type: 'update', state: detached });
+    assert.equal(await page.locator('.hist-header-row').count(), 1);
+    assert.equal(await page.locator('.hist-header .hist-repo-name').innerText(), 'demo');
     assert.equal(await page.locator('.hist-branch-name').innerText(), 'detached HEAD');
 
     await initHistory(page, historyEmptyFixture());
     assert.match(await page.locator('.hist-empty').innerText(), /No commits yet/);
     assert.equal(await page.locator('.hist-row').count(), 0);
-    assert.equal(await page.locator('.hist-count').innerText(), '0 commits');
+    assert.equal(await page.locator('.hist-header').count(), 0);
 
     await initHistory(page, historyNoRepoFixture());
     assert.match(await page.locator('.hist-empty-full').innerText(), /No Git repository/);
