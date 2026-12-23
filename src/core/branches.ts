@@ -57,6 +57,30 @@ export interface BranchCheckoutResult {
   warning?: string;
 }
 
+export type BranchMergeFailureCode = 'BLOCKED' | 'DETACHED' | 'NOT_FOUND' | 'FAILED';
+
+export class BranchMergeError extends Error {
+  readonly code: BranchMergeFailureCode;
+  readonly operationKind?: OperationKind;
+
+  constructor(
+    code: BranchMergeFailureCode,
+    message: string,
+    details: { operationKind?: OperationKind } = {},
+  ) {
+    super(message);
+    this.name = 'BranchMergeError';
+    this.code = code;
+    this.operationKind = details.operationKind;
+  }
+}
+
+export interface BranchMergeResult {
+  branch: string;
+  alreadyUpToDate: boolean;
+  conflicts: string[];
+}
+
 export function branchTargetLabel(target: BranchCheckoutTarget): string {
   return target.kind === 'local' ? target.name : `${target.remote}/${target.branch}`;
 }
@@ -493,4 +517,58 @@ export async function checkoutBranch(
       ? { upstream: resolved.remoteShort }
       : {}),
   };
+}
+
+/**
+ * Merge `ref` into the current branch with `git merge --no-edit`.
+ * Returns the conflict paths when the merge stopped with conflicts instead of
+ * throwing, so the caller can open the conflict dialog.
+ */
+export async function mergeBranch(
+  root: string,
+  ref: string,
+  branchLabel: string,
+): Promise<BranchMergeResult> {
+  const inspection = await inspectRepo(root);
+  if (inspection.operation.kind !== 'none' || inspection.conflicts.length > 0) {
+    throw new BranchMergeError('BLOCKED', 'A Git operation is already in progress.', {
+      operationKind: inspection.operation.kind === 'none' ? 'generic' : inspection.operation.kind,
+    });
+  }
+  const headResult = await runGitBuffer(root, ['symbolic-ref', '--short', '-q', 'HEAD'], {
+    allowFailure: true,
+  });
+  const currentBranch = headResult.code === 0 ? headResult.stdout.toString('utf8').trim() : '';
+  if (!currentBranch) {
+    throw new BranchMergeError('DETACHED', 'HEAD is detached.');
+  }
+  if (!ref || !(await refExists(root, ref))) {
+    throw new BranchMergeError('NOT_FOUND', `Branch '${branchLabel}' not found.`);
+  }
+  const beforeResult = await runGitBuffer(root, ['rev-parse', '--verify', '-q', 'HEAD'], {
+    allowFailure: true,
+  });
+  const beforeHash =
+    beforeResult.code === 0 ? beforeResult.stdout.toString('utf8').trim() : '';
+  const result = await runGitBuffer(root, ['merge', '--no-edit', ref], { allowFailure: true });
+  if (result.code === 0) {
+    const afterResult = await runGitBuffer(root, ['rev-parse', '--verify', '-q', 'HEAD'], {
+      allowFailure: true,
+    });
+    const afterHash =
+      afterResult.code === 0 ? afterResult.stdout.toString('utf8').trim() : '';
+    return {
+      branch: branchLabel,
+      alreadyUpToDate: Boolean(beforeHash) && beforeHash === afterHash,
+      conflicts: [],
+    };
+  }
+  const conflicts = await readConflictPaths(root);
+  if (conflicts.length > 0) {
+    return { branch: branchLabel, alreadyUpToDate: false, conflicts };
+  }
+  const message =
+    (result.stderr || result.stdout.toString('utf8')).trim() ||
+    `git merge exited with code ${result.code}`;
+  throw new BranchMergeError('FAILED', message);
 }

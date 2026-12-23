@@ -62,5 +62,6 @@
   "command.branches.manage": "Show Branches",
   "view.branches.name": "Branches",
   "command.branches.filter": "Filter Branches",
-  "command.branches.refresh": "Refresh Branches"
+  "command.branches.refresh": "Refresh Branches",
+  "command.merge": "Merge Branch..."
 }

@@ -46,6 +46,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<GitReb
   register('gitRebased.branches.manage', (arg) => app.commandManageBranches(arg));
   register('gitRebased.branches.filter', () => app.commandFilterBranches());
   register('gitRebased.branches.refresh', () => app.commandRefreshBranches());
+  register('gitRebased.merge', () => app.commandMergeBranch());
   register('gitRebased.remotes.add', (arg) => app.commandAddRemote(arg));
   register('gitRebased.remotes.tree.edit', (arg) => app.commandEditRemote(arg));
   register('gitRebased.remotes.tree.remove', (arg) => app.commandRemoveRemote(arg));

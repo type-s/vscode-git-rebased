@@ -558,6 +558,25 @@ async function run() {
       !(contributes.views.scm || []).some((v) => v.id === 'gitRebased.gitView'),
       'Git view should not be contributed to the built-in scm container',
     );
+    const gitViewTitleCommands = contributes.menus['view/title']
+      .filter((menu) => menu.when === 'view == gitRebased.gitView')
+      .map((menu) => menu.command);
+    assert.deepEqual(
+      gitViewTitleCommands,
+      [
+        'gitRebased.refresh',
+        'gitRebased.remotes.manage',
+        'gitRebased.showConflicts',
+        'gitRebased.merge',
+      ],
+      'Git view title actions should keep refresh/popup entries and add Merge Branch',
+    );
+    assert.equal(gitViewTitleCommands.includes('gitRebased.openHistoryView'), false);
+    assert.equal(gitViewTitleCommands.includes('gitRebased.branches.manage'), false);
+    assert.ok(
+      contributes.commands.some((command) => command.command === 'gitRebased.merge'),
+      'missing Git merge shortcut command',
+    );
     for (const id of [
       'gitRebased.quick.fetch',
       'gitRebased.quick.pull',
@@ -983,6 +1002,63 @@ async function run() {
     );
     branchesState = await controller.buildBranchesState();
     assert.equal(branchesState.active.currentBranch, 'branch-target');
+
+    // Merge shortcut: clean merge, up-to-date result and conflict dialog handoff.
+    git(repo, ['checkout', '-q', 'main']);
+    git(repo, ['checkout', '-q', '-b', 'merge-feature']);
+    fs.writeFileSync(path.join(repo, 'merge-feature.txt'), 'feature\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'merge shortcut feature']);
+    git(repo, ['checkout', '-q', 'main']);
+    fs.writeFileSync(path.join(repo, 'main-merge.txt'), 'main\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'merge shortcut main']);
+    await controller.refresh('command');
+    await controller.performMerge(repo, 'refs/heads/merge-feature', 'merge-feature');
+    assert.equal(
+      fs.readFileSync(path.join(repo, 'merge-feature.txt'), 'utf8'),
+      'feature\n',
+    );
+    assert.equal(
+      git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ').length,
+      3,
+    );
+    await controller.performMerge(repo, 'refs/heads/merge-feature', 'merge-feature');
+    assert.equal(
+      git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ').length,
+      3,
+    );
+
+    git(repo, ['checkout', '-q', '-b', 'merge-conflict']);
+    fs.writeFileSync(path.join(repo, 'merge-conflict.txt'), 'feature\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'merge conflict feature']);
+    git(repo, ['checkout', '-q', 'main']);
+    fs.writeFileSync(path.join(repo, 'merge-conflict.txt'), 'main\n');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-qm', 'merge conflict main']);
+    await controller.refresh('command');
+    controller.conflictsPanels.close(repo, false);
+    await controller.performMerge(repo, 'refs/heads/merge-conflict', 'merge-conflict');
+    await waitFor(
+      () => controller.conflictsPanels.isReady(repo),
+      10000,
+      'Conflicts webview to open after merge conflict',
+    );
+    const mergeSnap = manager.getSnapshot(repo);
+    assert.equal(mergeSnap.inspection.operation.kind, 'merge');
+    assert.ok(
+      mergeSnap.unresolved.some((file) => file.path === 'merge-conflict.txt'),
+      'conflicting merge file should be listed',
+    );
+    controller.conflictsPanels.close(repo, false);
+    git(repo, ['merge', '--abort']);
+    await controller.refresh('command');
+    await waitFor(
+      () => manager.getSnapshot(repo).inspection.operation.kind === 'none',
+      5000,
+      'merge abort cleanup',
+    );
     console.log('[integration] branches flow ok');
   } finally {
     for (const dir of extraDirs) {

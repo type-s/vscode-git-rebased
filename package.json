@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -140,6 +140,12 @@
         "title": "%command.branches.refresh%",
         "category": "Git Rebased",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "gitRebased.merge",
+        "title": "%command.merge%",
+        "category": "Git Rebased",
+        "icon": "$(merge)"
       },
       {
         "command": "gitRebased.remotes.add",
@@ -467,14 +473,9 @@
           "group": "navigation@3"
         },
         {
-          "command": "gitRebased.openHistoryView",
+          "command": "gitRebased.merge",
           "when": "view == gitRebased.gitView",
           "group": "navigation@4"
-        },
-        {
-          "command": "gitRebased.branches.manage",
-          "when": "view == gitRebased.gitView",
-          "group": "navigation@5"
         },
         {
           "command": "gitRebased.branches.filter",

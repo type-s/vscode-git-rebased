@@ -6,8 +6,10 @@ import { absolutePathFor, runGitBuffer } from '../core/git';
 import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
   BranchCheckoutError,
+  BranchMergeError,
   branchTargetLabel,
   checkoutBranch,
+  mergeBranch,
   readBranches,
 } from '../core/branches';
 import {
@@ -114,6 +116,11 @@ function emptyConflictsState(): ConflictsState {
 interface ConflictPickItem extends vscode.QuickPickItem {
   root: string;
   relPath: string;
+}
+
+interface MergeBranchPickItem extends vscode.QuickPickItem {
+  ref: string;
+  branchLabel: string;
 }
 
 export interface GitOperationOutcome {
@@ -1224,6 +1231,156 @@ export class AppController implements vscode.Disposable {
   async commandRefreshBranches(): Promise<void> {
     await this.refresh('command');
     this.branchesViewProvider.update(true);
+  }
+
+  private async promptMergeBlocked(
+    root: string,
+    operationKind: OperationKind | undefined,
+    hasConflicts: boolean,
+  ): Promise<void> {
+    const action = this.t('host.action.resolve');
+    const choice = await vscode.window.showWarningMessage(
+      this.t('host.merge.blocked', {
+        operation: this.operationName(operationKind ?? 'generic'),
+      }),
+      ...(hasConflicts ? [action] : []),
+    );
+    if (hasConflicts && choice === action) {
+      await this.showConflicts(root);
+    }
+  }
+
+  async commandMergeBranch(arg?: unknown): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    await this.manager.refresh('command');
+    const rootArg = this.repoRootFromArg(arg);
+    if (rootArg && this.manager.getSnapshot(rootArg)) {
+      this.selectGitViewRepo(rootArg);
+    }
+    const snapshot = this.activeGitViewSnapshot();
+    if (!snapshot) {
+      void vscode.window.showInformationMessage(this.t('host.noRepo'));
+      return;
+    }
+    if (snapshot.worktree.detached) {
+      void vscode.window.showWarningMessage(this.t('host.gitview.error.detachedHead'));
+      return;
+    }
+    if (!snapshot.worktree.hasHead) {
+      void vscode.window.showInformationMessage(this.t('host.merge.noHead'));
+      return;
+    }
+    const operationKind = snapshot.inspection.operation.kind;
+    if (operationKind !== 'none' || snapshot.unresolved.length > 0) {
+      await this.promptMergeBlocked(
+        snapshot.root,
+        operationKind,
+        snapshot.unresolved.length > 0,
+      );
+      return;
+    }
+    let data;
+    try {
+      data = await readBranches(snapshot.root);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(this.t('host.merge.error', { message }));
+      return;
+    }
+    const items: MergeBranchPickItem[] = [];
+    for (const branch of data.local) {
+      if (branch.current) {
+        continue;
+      }
+      items.push({
+        label: branch.name,
+        description: this.t('host.merge.local'),
+        detail: branch.subject,
+        ref: `refs/heads/${branch.name}`,
+        branchLabel: branch.name,
+      });
+    }
+    for (const branch of data.remote) {
+      items.push({
+        label: branch.displayName,
+        description: this.t('host.merge.remote'),
+        detail: branch.subject,
+        ref: branch.ref,
+        branchLabel: branch.displayName,
+      });
+    }
+    if (items.length === 0) {
+      void vscode.window.showInformationMessage(this.t('host.merge.noBranches'));
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: this.t('host.merge.pickPlaceholder', { branch: data.currentBranch }),
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked) {
+      return;
+    }
+    await this.performMerge(snapshot.root, picked.ref, picked.branchLabel);
+  }
+
+  async performMerge(root: string, ref: string, branchLabel: string): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    if (!this.manager.getSnapshot(root)) {
+      await this.manager.refresh('command');
+      if (!this.manager.getSnapshot(root)) {
+        void vscode.window.showInformationMessage(this.t('host.noRepo'));
+        return;
+      }
+    }
+    try {
+      const result = await mergeBranch(root, ref, branchLabel);
+      await this.manager.refresh('action');
+      if (result.conflicts.length > 0) {
+        this.dismissed.delete(root);
+        this.lastAutoOpened.delete(root);
+        await this.showConflicts(root);
+        return;
+      }
+      const current = this.manager.getSnapshot(root)?.worktree.branch ?? '';
+      const message = result.alreadyUpToDate
+        ? this.t('host.merge.upToDate', { branch: branchLabel, current })
+        : this.t('host.merge.success', { branch: branchLabel, current });
+      void vscode.window.showInformationMessage(message);
+    } catch (error) {
+      await this.manager.refresh('action').catch(() => undefined);
+      if (error instanceof BranchMergeError) {
+        if (error.code === 'BLOCKED') {
+          const fresh = this.manager.getSnapshot(root);
+          await this.promptMergeBlocked(
+            root,
+            error.operationKind,
+            (fresh?.unresolved.length ?? 0) > 0,
+          );
+          return;
+        }
+        if (error.code === 'DETACHED') {
+          void vscode.window.showWarningMessage(this.t('host.gitview.error.detachedHead'));
+          return;
+        }
+        if (error.code === 'NOT_FOUND') {
+          void vscode.window.showErrorMessage(
+            this.t('host.merge.error.notFound', { branch: branchLabel }),
+          );
+          return;
+        }
+        void vscode.window.showErrorMessage(
+          this.t('host.merge.error', { message: error.message }),
+        );
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(this.t('host.merge.error', { message }));
+    }
   }
 
   async commandFilterBranches(): Promise<void> {
