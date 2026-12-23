@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runGitBuffer, runGitText } from '../src/core/git';
+import { inspectRepo, runGitBuffer, runGitText } from '../src/core/git';
 import {
   BranchCheckoutError,
+  BranchMergeError,
   checkoutBranch,
+  mergeBranch,
   parseCheckoutConflictPaths,
   parseLocalBranchRefs,
   parseRemoteBranchRefs,
@@ -267,5 +269,86 @@ describe('branch repository queries and checkout', () => {
     await expect(
       checkoutBranch(root, { kind: 'local', name: 'other' }),
     ).rejects.toMatchObject({ code: 'BLOCKED', operationKind: 'merge' });
+  });
+
+  it('merges a branch into the current branch and detects up-to-date results', async () => {
+    const root = await initRepo();
+    await write(root, 'base.txt', 'base\n');
+    await commitAll(root, 'base');
+    await runGitText(root, ['checkout', '-qb', 'feature']);
+    await write(root, 'feature.txt', 'feature\n');
+    await commitAll(root, 'feature work');
+    await runGitText(root, ['checkout', '-q', 'main']);
+    await write(root, 'main.txt', 'main\n');
+    await commitAll(root, 'main work');
+
+    const result = await mergeBranch(root, 'refs/heads/feature', 'feature');
+    expect(result).toEqual({ branch: 'feature', alreadyUpToDate: false, conflicts: [] });
+    expect(await fs.readFile(path.join(root, 'feature.txt'), 'utf8')).toBe('feature\n');
+    const parents = (await runGitText(root, ['rev-list', '--parents', '-n', '1', 'HEAD']))
+      .trim()
+      .split(' ');
+    expect(parents).toHaveLength(3);
+
+    const again = await mergeBranch(root, 'refs/heads/feature', 'feature');
+    expect(again).toEqual({ branch: 'feature', alreadyUpToDate: true, conflicts: [] });
+  });
+
+  it('returns conflict paths when merging conflicting branches', async () => {
+    const root = await initRepo();
+    await write(root, 'shared.txt', 'base\n');
+    await commitAll(root, 'base');
+    await runGitText(root, ['checkout', '-qb', 'feature']);
+    await write(root, 'shared.txt', 'feature\n');
+    await commitAll(root, 'feature change');
+    await runGitText(root, ['checkout', '-q', 'main']);
+    await write(root, 'shared.txt', 'main\n');
+    await commitAll(root, 'main change');
+
+    const result = await mergeBranch(root, 'refs/heads/feature', 'feature');
+    expect(result).toEqual({
+      branch: 'feature',
+      alreadyUpToDate: false,
+      conflicts: ['shared.txt'],
+    });
+    const inspection = await inspectRepo(root);
+    expect(inspection.operation.kind).toBe('merge');
+    expect(inspection.conflicts.map((conflict) => conflict.path)).toEqual(['shared.txt']);
+    await runGitText(root, ['merge', '--abort']);
+    expect((await inspectRepo(root)).operation.kind).toBe('none');
+  });
+
+  it('blocks merging during operations and rejects detached or missing targets', async () => {
+    const root = await initRepo();
+    await write(root, 'shared.txt', 'base\n');
+    await commitAll(root, 'base');
+    await runGitText(root, ['checkout', '-qb', 'feature']);
+    await write(root, 'shared.txt', 'feature\n');
+    await commitAll(root, 'feature change');
+    await runGitText(root, ['checkout', '-q', 'main']);
+    await write(root, 'shared.txt', 'main\n');
+    await commitAll(root, 'main change');
+    await runGitText(root, ['branch', 'other']);
+
+    expect((await mergeBranch(root, 'refs/heads/feature', 'feature')).conflicts).toEqual([
+      'shared.txt',
+    ]);
+    await expect(
+      mergeBranch(root, 'refs/heads/other', 'other'),
+    ).rejects.toMatchObject({ code: 'BLOCKED', operationKind: 'merge' });
+    await runGitText(root, ['merge', '--abort']);
+
+    await runGitText(root, ['checkout', '-q', '--detach']);
+    await expect(
+      mergeBranch(root, 'refs/heads/feature', 'feature'),
+    ).rejects.toMatchObject({ code: 'DETACHED' });
+
+    await runGitText(root, ['checkout', '-q', 'main']);
+    await expect(mergeBranch(root, 'refs/heads/missing', 'missing')).rejects.toBeInstanceOf(
+      BranchMergeError,
+    );
+    await expect(
+      mergeBranch(root, 'refs/heads/missing', 'missing'),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });

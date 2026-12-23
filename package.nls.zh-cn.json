@@ -62,5 +62,6 @@
   "command.branches.manage": "显示分支",
   "view.branches.name": "分支",
   "command.branches.filter": "筛选分支",
-  "command.branches.refresh": "刷新分支"
+  "command.branches.refresh": "刷新分支",
+  "command.merge": "合并分支..."
 }
