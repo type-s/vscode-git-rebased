@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- 插件侧边栏默认仅展开顶部 Git 视图，Branches、Merge Conflicts、Remotes 与 History 默认折叠。
+- 移除 Branches 页面底部操作提示，界面更紧凑。
+- 调试配置 `Run Extension (Demo Repo, Isolated)` 使用独立的用户数据与扩展目录，避免加载当前 Profile 中安装的其他插件。
+
 ## 0.7.2
 
 - Git 视图标题栏精简为刷新、Manage Remotes...、Show Conflicts 入口与新增的 Merge Branch... 快捷入口，移除 History 与 Show Branches 按钮（仍可通过活动栏视图、分支徽标、设置菜单或命令面板访问）。

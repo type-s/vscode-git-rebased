@@ -335,7 +335,6 @@ class BranchesApp {
       main.append(this.buildColumns(active));
     }
     app.append(main);
-    app.append(this.buildFooter());
     if (this.modal) {
       app.append(
         this.modal.kind === 'conflict'
@@ -659,12 +658,6 @@ class BranchesApp {
       this.startCheckout(active.root, target, 'direct');
     });
     return row;
-  }
-
-  private buildFooter(): HTMLElement {
-    const footer = h('div', 'branches-footer');
-    footer.append(h('span', 'branches-hint', this.tr('branches.footer.hint')));
-    return footer;
   }
 
   private buildConflictModal(modal: ConflictModal): HTMLElement {

@@ -4,4 +4,5 @@ dist/
 .DS_Store
 *.log
 .vscode-test/
+.vscode-dev/
 .demo-repo/

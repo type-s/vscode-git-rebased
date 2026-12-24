@@ -394,7 +394,8 @@ export async function runBranchesTests({ test, openHarness, send, posted, clearP
     assert.equal(await page.locator('.branches-filter-bar').count(), 0);
     assert.equal(await page.locator('.branch-badge.current').innerText(), '当前');
     assert.equal(await page.locator('.branch-badge.upstream').innerText(), '上游');
-    assert.match(await page.locator('.branches-hint').innerText(), /双击分支/);
+    assert.equal(await page.locator('.branches-footer').count(), 0);
+    assert.equal(await page.locator('.branches-hint').count(), 0);
     await send(page, { type: 'locale', locale: 'en' });
 
     // Single-repository workspaces hide the header row entirely.
@@ -418,7 +419,8 @@ export async function runBranchesTests({ test, openHarness, send, posted, clearP
     await initBranches(page, branchesNoRepoFixture());
     assert.match(await page.locator('.branches-empty-full').innerText(), /No Git repository/);
     assert.equal(await page.locator('#branches-close').count(), 0);
-    assert.match(await page.locator('.branches-hint').innerText(), /Double-click a branch/);
+    assert.equal(await page.locator('.branches-footer').count(), 0);
+    assert.equal(await page.locator('.branches-hint').count(), 0);
     assert.equal(errors.length, 0);
     await browser.close();
   });

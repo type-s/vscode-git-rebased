@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -352,26 +352,31 @@
         {
           "id": "gitRebased.gitView",
           "name": "%view.git.name%",
-          "type": "webview"
+          "type": "webview",
+          "visibility": "visible"
         },
         {
           "id": "gitRebased.branchesView",
           "name": "%view.branches.name%",
-          "type": "webview"
+          "type": "webview",
+          "visibility": "collapsed"
         },
         {
           "id": "gitRebased.conflictsView",
           "name": "%view.conflicts.name%",
-          "icon": "media/activity.svg"
+          "icon": "media/activity.svg",
+          "visibility": "collapsed"
         },
         {
           "id": "gitRebased.remotesView",
-          "name": "%view.remotes.name%"
+          "name": "%view.remotes.name%",
+          "visibility": "collapsed"
         },
         {
           "id": "gitRebased.historyView",
           "name": "%view.history.name%",
-          "type": "webview"
+          "type": "webview",
+          "visibility": "collapsed"
         }
       ]
     },

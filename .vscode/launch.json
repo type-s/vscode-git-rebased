@@ -2,11 +2,14 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Extension (Demo Repo)",
+      "name": "Run Extension (Demo Repo, Isolated)",
       "type": "extensionHost",
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}",
+        "--disable-workspace-trust",
+        "--user-data-dir=${workspaceFolder}/.vscode-dev/user-data",
+        "--extensions-dir=${workspaceFolder}/.vscode-dev/extensions",
         "${workspaceFolder}/.demo-repo"
       ],
       "outFiles": ["${workspaceFolder}/dist/**/*.js"],
