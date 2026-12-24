@@ -558,6 +558,21 @@ async function run() {
       !(contributes.views.scm || []).some((v) => v.id === 'gitRebased.gitView'),
       'Git view should not be contributed to the built-in scm container',
     );
+    const gitSidebarViews = contributes.views.gitRebased || [];
+    const gitViewContribution = gitSidebarViews.find((v) => v.id === 'gitRebased.gitView');
+    assert.notEqual(gitViewContribution?.visibility, 'collapsed');
+    for (const id of [
+      'gitRebased.branchesView',
+      'gitRebased.conflictsView',
+      'gitRebased.remotesView',
+      'gitRebased.historyView',
+    ]) {
+      assert.equal(
+        gitSidebarViews.find((v) => v.id === id)?.visibility,
+        'collapsed',
+        `${id} should be collapsed by default`,
+      );
+    }
     const gitViewTitleCommands = contributes.menus['view/title']
       .filter((menu) => menu.when === 'view == gitRebased.gitView')
       .map((menu) => menu.command);

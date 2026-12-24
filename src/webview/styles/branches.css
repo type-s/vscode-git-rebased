@@ -448,21 +448,6 @@
   line-height: 1.5;
 }
 
-/* Footer */
-.branches-footer {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 8px 6px 8px;
-}
-
-.branches-hint {
-  color: var(--jb-muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
 /* Modals */
 .branches-modal-backdrop {
   position: fixed;
