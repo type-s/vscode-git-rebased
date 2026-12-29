@@ -769,7 +769,11 @@ async function run() {
     }
     fs.writeFileSync(path.join(repo, 'merge-history.txt'), 'resolved version\n');
     git(repo, ['add', '-A']);
-    git(repo, ['commit', '-qm', 'history merge commit']);
+    git(repo, [
+      'commit',
+      '-qm',
+      'history merge commit\n\nCo-authored-by: Claude Code <noreply@anthropic.com>\nCo-authored-by: Jane Doe <jane@example.com>',
+    ]);
     const mergeHash = git(repo, ['rev-parse', 'HEAD']).trim();
     await controller.refresh('command');
 
@@ -801,6 +805,10 @@ async function run() {
     assert.equal(historyState.active.commits[0].hash, mergeHash);
     assert.equal(historyState.active.commits[0].subject, 'history merge commit');
     assert.equal(historyState.active.commits[0].parents.length, 2);
+    assert.deepEqual(historyState.active.commits[0].coAuthors, [
+      'Claude Code',
+      'Jane Doe',
+    ]);
 
     const handledFiles = await controller.loadHistoryCommitFiles(repo, mergeHash);
     assert.deepEqual(
@@ -920,6 +928,10 @@ async function run() {
       'missing branches dialog command',
     );
     assert.ok(
+      historyContrib.commands.some((c) => c.command === 'gitRebased.branches.create'),
+      'missing branches create command',
+    );
+    assert.ok(
       historyContrib.commands.some((c) => c.command === 'gitRebased.branches.filter'),
       'missing branches filter command',
     );
@@ -927,8 +939,12 @@ async function run() {
       historyContrib.menus['view/title']
         .filter((menu) => menu.when === 'view == gitRebased.branchesView')
         .map((menu) => menu.command),
-      ['gitRebased.branches.filter', 'gitRebased.branches.refresh'],
-      'branches view title should offer search and refresh icons',
+      [
+        'gitRebased.branches.create',
+        'gitRebased.branches.filter',
+        'gitRebased.branches.refresh',
+      ],
+      'branches view title should offer new branch, search and refresh icons',
     );
     await vscode.commands.executeCommand('gitRebased.branches.manage');
     await waitFor(
@@ -985,6 +1001,17 @@ async function run() {
       'direct',
     );
     assert.equal(backOutcome.status, 'ok');
+    await controller.performCreateBranch(repo, 'created-branch');
+    assert.equal(git(repo, ['symbolic-ref', '--short', 'HEAD']).trim(), 'created-branch');
+    branchesState = await controller.buildBranchesState();
+    assert.ok(
+      branchesState.active.local.some(
+        (branch) => branch.name === 'created-branch' && branch.current,
+      ),
+      'new branch should be created and checked out',
+    );
+    git(repo, ['checkout', '-q', 'main']);
+    await controller.refresh('command');
     fs.writeFileSync(path.join(repo, 'branch-conflict.txt'), 'base\n');
     git(repo, ['add', '-A']);
     git(repo, ['commit', '-qm', 'branch base']);

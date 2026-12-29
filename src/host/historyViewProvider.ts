@@ -181,6 +181,32 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider, vscode.D
           }
           break;
         }
+        case 'copyText': {
+          try {
+            await vscode.env.clipboard.writeText(message.text);
+            await this.postMessage({
+              type: 'notice',
+              notice: {
+                level: 'success',
+                message: this.controller.t(
+                  message.kind === 'hash'
+                    ? 'history.toast.copiedHash'
+                    : 'history.toast.copiedMessage',
+                ),
+              },
+            });
+          } catch (error) {
+            const text = error instanceof Error ? error.message : String(error);
+            await this.postMessage({
+              type: 'notice',
+              notice: {
+                level: 'error',
+                message: this.controller.t('history.toast.copyFailed', { message: text }),
+              },
+            });
+          }
+          break;
+        }
         case 'openMergeReview':
           await this.controller.openHistoryMergeReview(
             message.repoRoot,

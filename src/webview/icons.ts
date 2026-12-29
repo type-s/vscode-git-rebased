@@ -24,6 +24,7 @@ export type IconName =
   | 'revert'
   | 'external'
   | 'edit'
+  | 'copy'
   | 'info'
   | 'error'
   | 'success'
@@ -77,6 +78,7 @@ const ICONS: Record<IconName, string> = {
   external:
     '<path d="M9 2.5h4.5V7M13.5 2.5L7.2 8.8M11.5 9.5v3.4a.6.6 0 0 1-.6.6H3.6a.6.6 0 0 1-.6-.6V5.1a.6.6 0 0 1 .6-.6h3.5"/>',
   edit: '<path d="M3 13l.7-3.2L10.9 2.6a1 1 0 0 1 1.4 0l1.1 1.1a1 1 0 0 1 0 1.4L6.2 12.3 3 13Z"/><path d="M9.8 3.7l2.5 2.5"/>',
+  copy: '<rect x="5.6" y="5.6" width="8" height="8" rx="1.1"/><path d="M10.4 5.6V3.7a1.1 1.1 0 0 0-1.1-1.1H3.7a1.1 1.1 0 0 0-1.1 1.1v5.6a1.1 1.1 0 0 0 1.1 1.1h1.9"/>',
   info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.2v4M8 4.8h.01"/>',
   error: '<circle cx="8" cy="8" r="6"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/>',
   success: '<circle cx="8" cy="8" r="6"/><path d="M5.2 8.2l1.9 1.9 3.7-4"/>',

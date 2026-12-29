@@ -102,6 +102,39 @@ function splitNul(output: string): string[] {
   return output.split('\0').filter((entry) => entry.length > 0);
 }
 
+const CO_AUTHOR_LINE_RE = /^\s*co-authored-by\s*:\s*(.+?)\s*$/i;
+const AUTHOR_EMAIL_RE = /^(.*?)\s*<[^<>]*>$/;
+
+/**
+ * Extract display names from `Co-authored-by:` trailers in a commit message.
+ * The subject line is ignored so a subject starting with the trailer key is
+ * not mistaken for a co-author. Duplicate names are removed.
+ */
+export function parseCoAuthors(message: string): string[] {
+  const lines = message.split(/\r?\n/);
+  const seen = new Set<string>();
+  const authors: string[] = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const match = CO_AUTHOR_LINE_RE.exec(lines[i]);
+    if (!match) {
+      continue;
+    }
+    const raw = match[1].trim();
+    if (!raw) {
+      continue;
+    }
+    const emailMatch = AUTHOR_EMAIL_RE.exec(raw);
+    const name = (emailMatch && emailMatch[1].trim()) || raw;
+    const key = name.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    authors.push(name);
+  }
+  return authors;
+}
+
 /** Parse the output of `git log -z --format=<LOG_FORMAT>`. */
 export function parseGitLog(output: string): HistoryCommitInfo[] {
   const tokens = output.split('\0');
@@ -123,7 +156,19 @@ export function parseGitLog(output: string): HistoryCommitInfo[] {
       .map((entry) => entry.trim())
       .filter((entry) => entry.length > 0);
     const subject = tokens[i + 6].replace(/\r?\n$/, '');
-    commits.push({ hash, shortHash, parents, author, date, subject, refs });
+    const coAuthors = parseCoAuthors(tokens[i + 7] ?? '').filter(
+      (name) => name.toLowerCase() !== author.trim().toLowerCase(),
+    );
+    commits.push({
+      hash,
+      shortHash,
+      parents,
+      author,
+      ...(coAuthors.length > 0 ? { coAuthors } : {}),
+      date,
+      subject,
+      refs,
+    });
   }
   return commits;
 }

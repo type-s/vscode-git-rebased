@@ -254,6 +254,20 @@
   white-space: nowrap;
 }
 
+.hist-authors {
+  flex: 0 1 auto;
+  min-width: 0;
+  line-height: 16px;
+}
+
+.hist-authors .hist-author {
+  max-width: none;
+  flex: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
 .hist-meta-sep {
   flex: none;
   opacity: 0.6;

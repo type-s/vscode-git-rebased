@@ -416,6 +416,8 @@ export interface HistoryCommitInfo {
   shortHash: string;
   parents: string[];
   author: string;
+  /** Additional authors parsed from Co-authored-by trailers. */
+  coAuthors?: string[];
   date: string;
   subject: string;
   refs: string[];
@@ -452,6 +454,7 @@ export type HistoryToHost =
   | { type: 'selectRepo'; root: string }
   | { type: 'loadMore' }
   | { type: 'loadCommitFiles'; repoRoot: string; hash: string }
+  | { type: 'copyText'; text: string; kind: 'hash' | 'message' }
   | { type: 'openMergeReview'; repoRoot: string; hash: string; path: string }
   | {
       type: 'openCommitDiff';

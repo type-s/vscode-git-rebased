@@ -5,8 +5,11 @@ import path from 'node:path';
 import { inspectRepo, runGitBuffer, runGitText } from '../src/core/git';
 import {
   BranchCheckoutError,
+  BranchCreateError,
   BranchMergeError,
   checkoutBranch,
+  createBranch,
+  isValidBranchName,
   mergeBranch,
   parseCheckoutConflictPaths,
   parseLocalBranchRefs,
@@ -350,5 +353,95 @@ describe('branch repository queries and checkout', () => {
     await expect(
       mergeBranch(root, 'refs/heads/missing', 'missing'),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+});
+
+describe('branch creation', () => {
+  it('validates branch names with Git reference rules', () => {
+    for (const valid of [
+      'feature',
+      'feature/new-branch',
+      'release-1.2_3',
+      'foo./bar',
+      'a@b',
+    ]) {
+      expect(isValidBranchName(valid), valid).toBe(true);
+    }
+    for (const invalid of [
+      '',
+      '   ',
+      'HEAD',
+      '@',
+      '-leading-dash',
+      '/leading-slash',
+      'trailing-slash/',
+      'trailing-dot.',
+      'a..b',
+      'a//b',
+      'a@{b',
+      'has space',
+      'tab\tname',
+      'tilde~1',
+      'caret^',
+      'colon:name',
+      'question?',
+      'star*',
+      'bracket[',
+      'back\\slash',
+      '.hidden',
+      'dir/.hidden',
+      'foo.lock',
+      'dir/bar.lock',
+    ]) {
+      expect(isValidBranchName(invalid), invalid).toBe(false);
+    }
+  });
+
+  it('creates a branch from HEAD, switches to it, and supports detached HEAD', async () => {
+    const root = await initRepo();
+    await write(root, 'file.txt', 'one\n');
+    await commitAll(root, 'base');
+    const base = (await runGitText(root, ['rev-parse', 'HEAD'])).trim();
+
+    await expect(createBranch(root, 'feature/new')).resolves.toEqual({ branch: 'feature/new' });
+    expect(await currentBranch(root)).toBe('feature/new');
+    expect((await runGitText(root, ['rev-parse', 'HEAD'])).trim()).toBe(base);
+    const data = await readBranches(root);
+    expect(data.local.find((branch) => branch.current)?.name).toBe('feature/new');
+    expect(data.local.some((branch) => branch.name === 'main')).toBe(true);
+
+    await runGitText(root, ['checkout', '-q', '--detach']);
+    await expect(createBranch(root, 'from-detached')).resolves.toEqual({
+      branch: 'from-detached',
+    });
+    expect(await currentBranch(root)).toBe('from-detached');
+  });
+
+  it('rejects invalid names, existing branches, and creation during operations', async () => {
+    const root = await initRepo();
+    await write(root, 'shared.txt', 'base\n');
+    await commitAll(root, 'base');
+    await runGitText(root, ['branch', 'existing']);
+
+    await expect(createBranch(root, 'bad..name')).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(createBranch(root, '   ')).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(createBranch(root, 'existing')).rejects.toBeInstanceOf(BranchCreateError);
+    await expect(createBranch(root, 'existing')).rejects.toMatchObject({ code: 'EXISTS' });
+    expect(await currentBranch(root)).toBe('main');
+
+    await runGitText(root, ['checkout', '-qb', 'feature']);
+    await write(root, 'shared.txt', 'feature\n');
+    await commitAll(root, 'feature change');
+    await runGitText(root, ['checkout', '-q', 'main']);
+    await write(root, 'shared.txt', 'main\n');
+    await commitAll(root, 'main change');
+    await runGitBuffer(root, ['merge', '--no-edit', 'feature'], { allowFailure: true });
+    expect((await inspectRepo(root)).operation.kind).toBe('merge');
+    await expect(createBranch(root, 'blocked-branch')).rejects.toMatchObject({
+      code: 'BLOCKED',
+      operationKind: 'merge',
+    });
+    await runGitText(root, ['merge', '--abort']);
+    expect(await currentBranch(root)).toBe('main');
   });
 });

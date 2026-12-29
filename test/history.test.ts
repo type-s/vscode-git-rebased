@@ -6,6 +6,7 @@ import { runGitBuffer, runGitText } from '../src/core/git';
 import { MergeDocument } from '../src/core/mergeDocument';
 import {
   loadMergeReviewInputs,
+  parseCoAuthors,
   parseGitLog,
   parseNativeGitObjectUri,
   readCommitChangedFiles,
@@ -95,7 +96,7 @@ describe('Git history parsing', () => {
       '2026-01-01T00:00:00+00:00',
       '',
       'Second commit',
-      'Second commit\n',
+      'Second commit\n\nCo-authored-by: Claude Code <noreply@anthropic.com>\nCo-authored-by: Jane Doe <jane@example.com>\n',
     ];
     const output = [...fields, ...second].join('\0') + '\0';
     const commits = parseGitLog(output);
@@ -110,8 +111,33 @@ describe('Git history parsing', () => {
       refs: ['HEAD -> main', 'tag: v1.0', 'origin/main'],
     });
     expect(commits[1].subject).toBe('Second commit');
+    expect(commits[1].coAuthors).toEqual(['Claude Code', 'Jane Doe']);
     expect(commits[1].refs).toEqual([]);
     expect(commits[1].parents).toEqual([]);
+    expect('coAuthors' in commits[0]).toBe(false);
+  });
+
+  it('extracts Co-authored-by trailers as co-authors', () => {
+    const message = [
+      'feat: add history details',
+      '',
+      'Body line mentioning Co-authored-by: Not A Trailer',
+      'Co-authored-by: Claude Code <noreply@anthropic.com>',
+      'co-authored-by: Jane Doe <jane@example.com>',
+      'Co-Authored-By: Bob',
+      'Signed-off-by: Alice <alice@example.com>',
+      'Co-authored-by: Claude Code <noreply@anthropic.com>',
+      'Co-authored-by: <email-only@example.com>',
+      'Co-authored-by:   ',
+    ].join('\r\n');
+    expect(parseCoAuthors(message)).toEqual([
+      'Claude Code',
+      'Jane Doe',
+      'Bob',
+      '<email-only@example.com>',
+    ]);
+    expect(parseCoAuthors('Co-authored-by: Subject <s@example.com>\n')).toEqual([]);
+    expect(parseCoAuthors('subject\n\nBody mentions Co-authored-by: Not A Trailer')).toEqual([]);
   });
 });
 
@@ -123,7 +149,10 @@ describe('Git history repository queries', () => {
     await write(root, 'file.txt', 'two\n');
     await commitAll(root, 'second commit');
     await write(root, 'file.txt', 'three\n');
-    await commitAll(root, 'third commit');
+    await commitAll(
+      root,
+      'third commit\n\nCo-authored-by: Claude Code <noreply@anthropic.com>\nCo-authored-by: Jane Doe <jane@example.com>',
+    );
 
     const limited = await readHistoryLog(root, 2);
     expect(limited.hasMore).toBe(true);
@@ -134,6 +163,7 @@ describe('Git history repository queries', () => {
     expect(limited.commits[0].hash).toMatch(/^[0-9a-f]{40}$/);
     expect(limited.commits[0].shortHash.length).toBeGreaterThanOrEqual(4);
     expect(limited.commits[0].refs.join(',')).toContain('HEAD -> main');
+    expect(limited.commits[0].coAuthors).toEqual(['Claude Code', 'Jane Doe']);
 
     const all = await readHistoryLog(root, 10);
     expect(all.hasMore).toBe(false);

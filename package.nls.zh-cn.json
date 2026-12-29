@@ -61,6 +61,7 @@
   "command.history.reviewNativeMerge": "以三栏查看合并结果",
   "command.branches.manage": "显示分支",
   "view.branches.name": "分支",
+  "command.branches.create": "新建分支...",
   "command.branches.filter": "筛选分支",
   "command.branches.refresh": "刷新分支",
   "command.merge": "合并分支..."

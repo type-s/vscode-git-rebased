@@ -305,6 +305,24 @@ class HistoryApp {
     return commit.parents.length > 1;
   }
 
+  private commitAuthors(commit: HistoryCommitInfo): string[] {
+    const seen = new Set<string>();
+    const authors: string[] = [];
+    for (const value of [commit.author, ...(commit.coAuthors ?? [])]) {
+      const name = (value ?? '').trim();
+      if (!name) {
+        continue;
+      }
+      const key = name.toLowerCase();
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      authors.push(name);
+    }
+    return authors;
+  }
+
   private buildCommitRow(commit: HistoryCommitInfo): HTMLElement {
     const merge = this.isMerge(commit);
     const expanded = this.expanded.has(commit.hash);
@@ -322,7 +340,7 @@ class HistoryApp {
     const tooltip = [
       this.tr(merge ? 'history.hint.merge' : 'history.hint.commit'),
       commit.subject,
-      [commit.author, dateText].filter(Boolean).join(' · '),
+      [this.commitAuthors(commit).join(', '), dateText].filter(Boolean).join(' · '),
       commit.refs.map((ref) => ref.replace(' -> ', ' → ')).join(', '),
       commit.hash,
     ].filter((line) => Boolean(line));
@@ -354,25 +372,73 @@ class HistoryApp {
     const top = h('div', 'hist-top');
     const subject = h('span', 'hist-subject', commit.subject || '—');
     subject.title = commit.subject;
+    subject.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openCopyMenu(event.clientX, event.clientY, 'message', commit.subject);
+    });
     top.append(subject);
     const hash = h('span', 'hist-hash', commit.shortHash);
     hash.title = commit.hash;
+    hash.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openCopyMenu(event.clientX, event.clientY, 'hash', commit.hash);
+    });
     top.append(hash);
     content.append(top);
     row.append(content);
     return row;
   }
 
+  private openCopyMenu(
+    x: number,
+    y: number,
+    kind: 'hash' | 'message',
+    text: string,
+  ): void {
+    if (!text) {
+      return;
+    }
+    openPopover({
+      point: { x, y },
+      content: buildMenu([
+        {
+          label: this.tr(kind === 'hash' ? 'history.menu.copyHash' : 'history.menu.copyMessage'),
+          icon: 'copy',
+          onClick: () => {
+            postToHost({ type: 'copyText', text, kind } satisfies HistoryToHost);
+          },
+        },
+      ]),
+      className: 'context-menu',
+    });
+  }
+
   private buildCommitDetails(commit: HistoryCommitInfo): HTMLElement | null {
     const merge = this.isMerge(commit);
     const details = h('div', 'hist-details');
     const meta = h('div', 'hist-meta');
-    if (commit.author) {
-      meta.append(h('span', 'hist-author', commit.author));
+    const authors = this.commitAuthors(commit);
+    if (authors.length === 1) {
+      const author = h('span', 'hist-author', authors[0]);
+      author.title = authors[0];
+      meta.append(author);
+    } else if (authors.length > 1) {
+      const wrap = h('span', 'hist-authors');
+      authors.forEach((name, index) => {
+        if (index > 0) {
+          wrap.append(h('span', 'hist-meta-sep', ', '));
+        }
+        const author = h('span', 'hist-author', name);
+        author.title = name;
+        wrap.append(author);
+      });
+      meta.append(wrap);
     }
     const dateText = formatHistoryDate(commit.date, this.locale);
     if (dateText) {
-      if (commit.author) {
+      if (authors.length > 0) {
         meta.append(h('span', 'hist-meta-sep', '·'));
       }
       meta.append(h('span', 'hist-date', dateText));

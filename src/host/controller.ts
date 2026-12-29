@@ -6,9 +6,12 @@ import { absolutePathFor, runGitBuffer } from '../core/git';
 import { RECENT_PROJECTS_LIMIT, type RecentProject } from '../core/recentProjects';
 import {
   BranchCheckoutError,
+  BranchCreateError,
   BranchMergeError,
   branchTargetLabel,
   checkoutBranch,
+  createBranch,
+  isValidBranchName,
   mergeBranch,
   readBranches,
 } from '../core/branches';
@@ -1233,14 +1236,15 @@ export class AppController implements vscode.Disposable {
     this.branchesViewProvider.update(true);
   }
 
-  private async promptMergeBlocked(
+  private async promptOperationBlocked(
     root: string,
     operationKind: OperationKind | undefined,
     hasConflicts: boolean,
+    messageKey: MessageKey,
   ): Promise<void> {
     const action = this.t('host.action.resolve');
     const choice = await vscode.window.showWarningMessage(
-      this.t('host.merge.blocked', {
+      this.t(messageKey, {
         operation: this.operationName(operationKind ?? 'generic'),
       }),
       ...(hasConflicts ? [action] : []),
@@ -1274,10 +1278,11 @@ export class AppController implements vscode.Disposable {
     }
     const operationKind = snapshot.inspection.operation.kind;
     if (operationKind !== 'none' || snapshot.unresolved.length > 0) {
-      await this.promptMergeBlocked(
+      await this.promptOperationBlocked(
         snapshot.root,
         operationKind,
         snapshot.unresolved.length > 0,
+        'host.merge.blocked',
       );
       return;
     }
@@ -1356,10 +1361,11 @@ export class AppController implements vscode.Disposable {
       if (error instanceof BranchMergeError) {
         if (error.code === 'BLOCKED') {
           const fresh = this.manager.getSnapshot(root);
-          await this.promptMergeBlocked(
+          await this.promptOperationBlocked(
             root,
             error.operationKind,
             (fresh?.unresolved.length ?? 0) > 0,
+            'host.merge.blocked',
           );
           return;
         }
@@ -1389,6 +1395,116 @@ export class AppController implements vscode.Disposable {
     }
     await this.focusBranchesView();
     this.branchesViewProvider.focusFilter();
+  }
+
+  async commandCreateBranch(arg?: unknown): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    await this.manager.refresh('command');
+    const rootArg = this.repoRootFromArg(arg);
+    if (rootArg && this.manager.getSnapshot(rootArg)) {
+      this.selectGitViewRepo(rootArg);
+    }
+    const snapshot = this.activeGitViewSnapshot();
+    if (!snapshot) {
+      void vscode.window.showInformationMessage(this.t('host.noRepo'));
+      return;
+    }
+    const operationKind = snapshot.inspection.operation.kind;
+    if (operationKind !== 'none' || snapshot.unresolved.length > 0) {
+      await this.promptOperationBlocked(
+        snapshot.root,
+        operationKind,
+        snapshot.unresolved.length > 0,
+        'host.branches.create.blocked',
+      );
+      return;
+    }
+    let data;
+    try {
+      data = await readBranches(snapshot.root);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(this.t('host.branches.create.error', { message }));
+      return;
+    }
+    const existing = new Set(data.local.map((branch) => branch.name));
+    const baseLabel = data.detached
+      ? (data.currentCommitShort ?? 'HEAD')
+      : data.currentBranch;
+    const name = await vscode.window.showInputBox({
+      title: this.t('host.branches.create.title'),
+      prompt: this.t('host.branches.create.prompt', { branch: baseLabel }),
+      placeHolder: this.t('host.branches.create.placeholder'),
+      validateInput: (value) => {
+        const trimmed = value.trim();
+        if (!trimmed) {
+          return this.t('host.branches.create.required');
+        }
+        if (!isValidBranchName(trimmed)) {
+          return this.t('host.branches.create.invalid');
+        }
+        if (existing.has(trimmed)) {
+          return this.t('host.branches.create.exists', { branch: trimmed });
+        }
+        return undefined;
+      },
+    });
+    if (!name || !name.trim()) {
+      return;
+    }
+    await this.performCreateBranch(snapshot.root, name.trim());
+  }
+
+  async performCreateBranch(root: string, name: string): Promise<void> {
+    if (!this.requireTrusted()) {
+      return;
+    }
+    if (!this.manager.getSnapshot(root)) {
+      await this.manager.refresh('command');
+      if (!this.manager.getSnapshot(root)) {
+        void vscode.window.showInformationMessage(this.t('host.noRepo'));
+        return;
+      }
+    }
+    try {
+      const result = await createBranch(root, name);
+      await this.manager.refresh('action');
+      void vscode.window.showInformationMessage(
+        this.t('host.branches.create.success', { branch: result.branch }),
+      );
+    } catch (error) {
+      await this.manager.refresh('action').catch(() => undefined);
+      if (error instanceof BranchCreateError) {
+        if (error.code === 'BLOCKED') {
+          const fresh = this.manager.getSnapshot(root);
+          await this.promptOperationBlocked(
+            root,
+            error.operationKind,
+            (fresh?.unresolved.length ?? 0) > 0,
+            'host.branches.create.blocked',
+          );
+          return;
+        }
+        if (error.code === 'INVALID') {
+          void vscode.window.showErrorMessage(this.t('host.branches.create.invalid'));
+          return;
+        }
+        if (error.code === 'EXISTS') {
+          void vscode.window.showErrorMessage(
+            this.t('host.branches.create.exists', { branch: name.trim() }),
+          );
+          return;
+        }
+        void vscode.window.showErrorMessage(
+          this.t('host.branches.create.error', { message: error.message }),
+        );
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(this.t('host.branches.create.error', { message }));
+    }
   }
 
   // -------------------------------------------------------------------------

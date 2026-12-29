@@ -81,6 +81,58 @@ export interface BranchMergeResult {
   conflicts: string[];
 }
 
+export type BranchCreateFailureCode = 'INVALID' | 'EXISTS' | 'BLOCKED' | 'FAILED';
+
+export class BranchCreateError extends Error {
+  readonly code: BranchCreateFailureCode;
+  readonly operationKind?: OperationKind;
+
+  constructor(
+    code: BranchCreateFailureCode,
+    message: string,
+    details: { operationKind?: OperationKind } = {},
+  ) {
+    super(message);
+    this.name = 'BranchCreateError';
+    this.code = code;
+    this.operationKind = details.operationKind;
+  }
+}
+
+export interface BranchCreateResult {
+  branch: string;
+}
+
+/**
+ * Check a branch name against Git's ref-format rules (mirrors
+ * `git check-ref-format --branch`) for immediate input validation.
+ */
+export function isValidBranchName(name: string): boolean {
+  if (!name || name === '@' || name === 'HEAD') {
+    return false;
+  }
+  if (
+    name.startsWith('-') ||
+    name.startsWith('/') ||
+    name.endsWith('/') ||
+    name.endsWith('.')
+  ) {
+    return false;
+  }
+  if (name.includes('..') || name.includes('//') || name.includes('@{')) {
+    return false;
+  }
+  if (/[\x00-\x20\x7f~^:?*\[\\]/.test(name)) {
+    return false;
+  }
+  for (const part of name.split('/')) {
+    if (!part || part.startsWith('.') || part.endsWith('.lock')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function branchTargetLabel(target: BranchCheckoutTarget): string {
   return target.kind === 'local' ? target.name : `${target.remote}/${target.branch}`;
 }
@@ -571,4 +623,41 @@ export async function mergeBranch(
     (result.stderr || result.stdout.toString('utf8')).trim() ||
     `git merge exited with code ${result.code}`;
   throw new BranchMergeError('FAILED', message);
+}
+
+/**
+ * Create a new branch at the current HEAD and switch to it with
+ * `git switch --create <name>`.
+ */
+export async function createBranch(root: string, name: string): Promise<BranchCreateResult> {
+  const branch = name.trim();
+  if (!isValidBranchName(branch)) {
+    throw new BranchCreateError('INVALID', 'Invalid branch name.');
+  }
+  const check = await runGitBuffer(root, ['check-ref-format', '--branch', branch], {
+    allowFailure: true,
+  });
+  if (check.code !== 0 || check.stdout.toString('utf8').trim() !== branch) {
+    throw new BranchCreateError('INVALID', 'Invalid branch name.');
+  }
+  const inspection = await inspectRepo(root);
+  if (inspection.operation.kind !== 'none' || inspection.conflicts.length > 0) {
+    throw new BranchCreateError('BLOCKED', 'A Git operation is already in progress.', {
+      operationKind: inspection.operation.kind === 'none' ? 'generic' : inspection.operation.kind,
+    });
+  }
+  if (await refExists(root, `refs/heads/${branch}`)) {
+    throw new BranchCreateError('EXISTS', `Branch '${branch}' already exists.`);
+  }
+  const result = await runGitBuffer(root, ['switch', '--create', branch], { allowFailure: true });
+  if (result.code !== 0) {
+    const message =
+      (result.stderr || result.stdout.toString('utf8')).trim() ||
+      `git switch exited with code ${result.code}`;
+    if (/already exists/i.test(message)) {
+      throw new BranchCreateError('EXISTS', `Branch '${branch}' already exists.`);
+    }
+    throw new BranchCreateError('FAILED', message);
+  }
+  return { branch };
 }

@@ -2,7 +2,7 @@
   "name": "git-rebased",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "publisher": "thinkdream",
   "author": "Allen Yang",
   "license": "Apache-2.0",
@@ -128,6 +128,12 @@
         "title": "%command.branches.manage%",
         "category": "Git Rebased",
         "icon": "$(git-branch)"
+      },
+      {
+        "command": "gitRebased.branches.create",
+        "title": "%command.branches.create%",
+        "category": "Git Rebased",
+        "icon": "$(add)"
       },
       {
         "command": "gitRebased.branches.filter",
@@ -483,14 +489,19 @@
           "group": "navigation@4"
         },
         {
-          "command": "gitRebased.branches.filter",
+          "command": "gitRebased.branches.create",
           "when": "view == gitRebased.branchesView",
           "group": "navigation@1"
         },
         {
-          "command": "gitRebased.branches.refresh",
+          "command": "gitRebased.branches.filter",
           "when": "view == gitRebased.branchesView",
           "group": "navigation@2"
+        },
+        {
+          "command": "gitRebased.branches.refresh",
+          "when": "view == gitRebased.branchesView",
+          "group": "navigation@3"
         },
         {
           "command": "gitRebased.history.scrollToTop",
