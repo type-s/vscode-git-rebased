@@ -510,7 +510,7 @@ body.vscode-light .gv-track-chip.ahead {
   align-items: center;
   gap: 6px;
   height: 26px;
-  padding: 0 10px 0 28px;
+  padding: 0 10px 0 42px;
   font-size: 12.5px;
 }
 
@@ -559,7 +559,7 @@ body.vscode-light .gv-track-chip.ahead {
   align-items: center;
   gap: 6px;
   height: 26px;
-  padding: 0 10px 0 28px;
+  padding: 0 10px 0 42px;
   cursor: default;
   user-select: none;
   outline: none;
@@ -585,7 +585,7 @@ body.vscode-light .gv-track-chip.ahead {
 /* File tree rows (flat/tree display modes) */
 .gv-row.gv-tree-row {
   gap: 4px;
-  padding-left: calc(4px + var(--gv-depth, 0) * 14px);
+  padding-left: calc(18px + var(--gv-depth, 0) * 14px);
 }
 
 .gv-tree-spacer {

@@ -35,6 +35,24 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
     assert.equal(await page.locator('.gv-row[data-path="notes/todo.md"]').count(), 1);
     assert.equal(await page.locator('#gv-group-changes').isChecked(), true);
     assert.equal(await page.locator('#gv-group-unversioned').isChecked(), true);
+    // Files are indented one level below the Changes and Unversioned Files headers.
+    const changesGroupCheck = await page.locator('#gv-group-changes').boundingBox();
+    const unversionedGroupCheck = await page.locator('#gv-group-unversioned').boundingBox();
+    const changedFileCheck = await page
+      .locator('.file-row[data-path="src/app.ts"] .gv-check')
+      .boundingBox();
+    const untrackedFileCheck = await page
+      .locator('.file-row[data-path="notes/todo.md"] .gv-check')
+      .boundingBox();
+    assert.ok(changesGroupCheck && changedFileCheck && unversionedGroupCheck && untrackedFileCheck);
+    assert.ok(
+      changedFileCheck.x > changesGroupCheck.x + 8,
+      'Changes files should be indented under the Changes header',
+    );
+    assert.ok(
+      untrackedFileCheck.x > unversionedGroupCheck.x + 8,
+      'Unversioned files should be indented under the Unversioned Files header',
+    );
     assert.equal(await page.locator('#gv-message').getAttribute('placeholder'), 'Commit Message');
     assert.equal(await page.locator('#gv-commit').isDisabled(), true);
     assert.equal(await page.locator('#gv-commit-push').isDisabled(), true);
@@ -346,6 +364,16 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
     );
     assert.equal(await page.locator('#gv-view-flat').getAttribute('aria-pressed'), 'false');
     assert.equal(await page.evaluate(() => window.__state.viewMode), 'tree');
+    const treeGroupCheck = await page.locator('#gv-group-changes').boundingBox();
+    const treeFolderCheck = await page
+      .locator('.folder-row[data-group="changes"] .gv-check')
+      .first()
+      .boundingBox();
+    assert.ok(treeGroupCheck && treeFolderCheck);
+    assert.ok(
+      treeFolderCheck.x > treeGroupCheck.x + 8,
+      'Tree folders should be indented under the Changes header',
+    );
     assert.equal(await page.locator('.gv-file-dir').count(), 0);
     assert.deepEqual(
       await page.locator('.folder-row').evaluateAll((els) =>
