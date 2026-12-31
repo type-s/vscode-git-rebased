@@ -641,7 +641,7 @@ body.vscode-light .gv-track-chip.ahead {
 }
 
 .gv-file-dir {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

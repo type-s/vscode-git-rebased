@@ -276,11 +276,17 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
     assert.equal(await page.locator('.gv-row.selected').getAttribute('data-path'), 'src/utils/format.ts');
     assert.equal(await page.locator('#gv-diff').isDisabled(), false);
     assert.equal(await page.locator('#gv-rollback').isDisabled(), false);
-    await page.locator('#gv-diff').click();
-    await page.locator('.gv-row[data-path="src/utils/format.ts"]').click();
-    await page.locator('#gv-rollback').click();
     assert.deepEqual(await posted(page), [
       { type: 'showDiff', repoRoot: '/Users/idea/IdeaProjects/demo', path: 'src/utils/format.ts' },
+    ]);
+    await clearPosted(page);
+    await page.locator('#gv-diff').click();
+    assert.deepEqual(await posted(page), [
+      { type: 'showDiff', repoRoot: '/Users/idea/IdeaProjects/demo', path: 'src/utils/format.ts' },
+    ]);
+    await clearPosted(page);
+    await page.locator('#gv-rollback').click();
+    assert.deepEqual(await posted(page), [
       { type: 'rollback', repoRoot: '/Users/idea/IdeaProjects/demo', paths: ['src/utils/format.ts'] },
     ]);
     await clearPosted(page);
@@ -576,6 +582,78 @@ export async function runGitViewTests({ test, openHarness, send, posted, clearPo
     );
     assert.equal(persisted.errors.length, 0);
     await persisted.browser.close();
+  });
+
+  await test('gitview: flat list prioritizes file names and tree keeps scroll on click', async () => {
+    const longPath =
+      'src/very/deeply/nested/directory/structure/that/is/quite/long/for/testing/format.ts';
+    const flatState = gitViewFixture();
+    flatState.active.files.push(gitViewFile(longPath, 'modified'));
+    const flat = await openHarness('gitview', GITVIEW_SIZE);
+    await initGitView(flat.page, flatState);
+    const flatRow = flat.page.locator(`.file-row[data-path="${longPath}"]`);
+    assert.equal(await flatRow.getAttribute('title'), longPath);
+    assert.equal(await flatRow.locator('.gv-file-dir').getAttribute('title'), longPath);
+    const nameMetrics = await flatRow.locator('.gv-file-name').evaluate((el) => ({
+      text: el.textContent,
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    }));
+    assert.equal(nameMetrics.text, 'format.ts');
+    assert.ok(
+      nameMetrics.scrollWidth <= nameMetrics.clientWidth + 1,
+      `file name should not be truncated before the directory (${JSON.stringify(nameMetrics)})`,
+    );
+    const dirMetrics = await flatRow.locator('.gv-file-dir').evaluate((el) => ({
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    }));
+    assert.ok(
+      dirMetrics.scrollWidth > dirMetrics.clientWidth,
+      'long directory path should be truncated',
+    );
+    assert.equal(flat.errors.length, 0);
+    await flat.browser.close();
+
+    const treeState = gitViewFixture();
+    treeState.active.files = [];
+    for (let i = 0; i < 30; i += 1) {
+      treeState.active.files.push(
+        gitViewFile(
+          `folder-${String(i).padStart(2, '0')}/file-${String(i).padStart(2, '0')}.txt`,
+          'modified',
+        ),
+      );
+    }
+    const tree = await openHarness('gitview', { width: 380, height: 520 });
+    await initGitView(tree.page, treeState);
+    await tree.page.locator('#gv-view-tree').click();
+    const scrollBefore = await tree.page.locator('#gv-tree').evaluate((el) => {
+      el.scrollTop = 120;
+      return el.scrollTop;
+    });
+    assert.ok(scrollBefore > 0, 'tree should be scrollable');
+    await tree.page.locator('.folder-row').nth(4).evaluate((el) => el.click());
+    assert.equal(await tree.page.locator('.file-row').count(), 29);
+    assert.equal(
+      await tree.page.locator('#gv-tree').evaluate((el) => el.scrollTop),
+      scrollBefore,
+      'collapsing a folder in tree mode should keep the scroll position',
+    );
+    const fileRow = tree.page.locator('.file-row').nth(12);
+    const filePath = await fileRow.getAttribute('data-path');
+    await fileRow.evaluate((el) => el.click());
+    assert.equal(
+      await tree.page.locator('.file-row.selected').getAttribute('data-path'),
+      filePath,
+    );
+    assert.equal(
+      await tree.page.locator('#gv-tree').evaluate((el) => el.scrollTop),
+      scrollBefore,
+      'selecting a file in tree mode should keep the scroll position',
+    );
+    assert.equal(tree.errors.length, 0);
+    await tree.browser.close();
   });
 
   await test('gitview: conflicts and operation banners', async () => {

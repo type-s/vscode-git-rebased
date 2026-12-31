@@ -32,43 +32,33 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     );
     const mergeRow = page.locator('.hist-row[data-merge="true"]');
     assert.equal(await mergeRow.locator('.hist-node.merge').count(), 1);
-    // Collapsed rows show only subject and short hash; details live in tooltip/expansion.
+    // Collapsed rows show subject and author; details live in manual expansion.
     assert.equal(await page.locator('.hist-row .hist-meta').count(), 0);
     assert.equal(await page.locator('.hist-row .hist-badge').count(), 0);
     assert.equal(await page.locator('.hist-row .hist-ref').count(), 0);
+    assert.equal(await page.locator('.hist-row .hist-hash').count(), 0);
+    assert.equal(await mergeRow.getAttribute('title'), null);
     const mergeBox = await mergeRow.boundingBox();
     assert.ok(mergeBox && mergeBox.height <= 27, `expected compact commit row, got ${mergeBox?.height}`);
-    const mergeTooltip = await mergeRow.getAttribute('title');
-    assert.match(mergeTooltip, /Merge commit/);
-    assert.match(mergeTooltip, /Allen Yang, Claude Code/);
-    assert.match(mergeTooltip, /HEAD → main/);
-    assert.match(mergeTooltip, /origin\/main/);
-    assert.match(mergeTooltip, new RegExp(MERGE_HASH));
+    assert.equal(await mergeRow.locator('.hist-row-author').innerText(), 'Allen Yang');
     assert.match(
       await page.locator('.hist-row').first().locator('.hist-subject').innerText(),
       /Merge branch feature\/merge-work/,
     );
-    assert.equal(await page.locator('.hist-row .hist-hash').first().innerText(), '1111111');
-    assert.match(
-      await page.locator(`.hist-row[data-hash="${'3'.repeat(40)}"]`).getAttribute('title'),
-      /tag: v1\.0/,
+    assert.equal(
+      await page
+        .locator(`.hist-row[data-hash="${'2'.repeat(40)}"] .hist-row-author`)
+        .innerText(),
+      'Jane Doe',
     );
+    // Hovering no longer opens an overlay; commit details are shown by manual expansion.
+    await mergeRow.hover();
+    await page.waitForTimeout(320);
+    assert.equal(await page.locator('.hist-hover-card').count(), 0);
+    await page.mouse.move(0, 0);
     assert.equal(await page.locator('.hist-files').count(), 0);
 
-    // Right-clicking the hash or commit message offers a copy action via the host clipboard.
-    await page.locator('.hist-row').first().locator('.hist-hash').click({ button: 'right' });
-    assert.equal(
-      await page.locator('.popover.context-menu .menu-item .menu-label').innerText(),
-      'Copy Hash',
-    );
-    await clearPosted(page);
-    await page.locator('.popover.context-menu .menu-item').click();
-    assert.deepEqual(await posted(page), [
-      { type: 'copyText', kind: 'hash', text: MERGE_HASH },
-    ]);
-    assert.equal(await page.locator('.popover').count(), 0);
-    assert.equal(await mergeRow.getAttribute('aria-expanded'), 'false');
-
+    // Right-clicking the commit message offers a copy action via the host clipboard.
     await page
       .locator('.hist-row')
       .first()
@@ -97,21 +87,34 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     assert.equal(await mergeRow.getAttribute('aria-expanded'), 'true');
     assert.match(await page.locator('.hist-files-state').innerText(), /Loading files/);
     assert.equal(await page.locator('.hist-spinner').count(), 1);
-    // Expanded details show metadata and refs previously in the row footer/hover.
+    // Expanded details show hash (in place of the former author slot), all authors, date, merge badge and refs.
     assert.equal(await page.locator('.hist-files .hist-details').count(), 1);
-    assert.match(
-      await page.locator('.hist-details .hist-meta').innerText(),
-      /Allen Yang, Claude Code/,
-    );
-    assert.deepEqual(
-      await page.locator('.hist-details .hist-authors .hist-author').allInnerTexts(),
-      ['Allen Yang', 'Claude Code'],
-    );
+    assert.deepEqual(await page.locator('.hist-details .hist-author').allInnerTexts(), [
+      'Allen Yang',
+      'Claude Code',
+    ]);
+    const detailsMeta = page.locator('.hist-details .hist-meta');
+    assert.match(await detailsMeta.innerText(), /1111111/);
+    assert.match(await detailsMeta.innerText(), /2026/);
+    assert.equal(await page.locator('.hist-details .hist-hash').innerText(), '1111111');
     assert.equal(await page.locator('.hist-details .hist-badge').innerText(), 'merge');
     assert.deepEqual(await page.locator('.hist-details .hist-ref').allInnerTexts(), [
       'HEAD → main',
       'origin/main',
     ]);
+
+    // Right-clicking the expanded hash copies the full commit hash.
+    await page.locator('.hist-details .hist-hash').click({ button: 'right' });
+    assert.equal(
+      await page.locator('.popover.context-menu .menu-item .menu-label').innerText(),
+      'Copy Hash',
+    );
+    await clearPosted(page);
+    await page.locator('.popover.context-menu .menu-item').click();
+    assert.deepEqual(await posted(page), [
+      { type: 'copyText', kind: 'hash', text: MERGE_HASH },
+    ]);
+    assert.equal(await page.locator('.popover').count(), 0);
     await send(page, {
       type: 'commitFiles',
       repoRoot: REPO,
@@ -234,11 +237,12 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     assert.equal(await normalRow.getAttribute('aria-expanded'), 'false');
     assert.equal(await normalRow.getAttribute('role'), 'button');
     assert.equal(await normalRow.locator('.hist-chevron').count(), 1);
-    assert.match(await normalRow.getAttribute('title'), /Click to show files changed/);
-    assert.match(
-      await normalRow.getAttribute('title'),
-      /Jane Doe, Claude Code, Grace Hopper/,
-    );
+    assert.equal(await normalRow.getAttribute('title'), null);
+    assert.equal(await normalRow.locator('.hist-row-author').innerText(), 'Jane Doe');
+    await normalRow.hover();
+    await page.waitForTimeout(320);
+    assert.equal(await page.locator('.hist-hover-card').count(), 0);
+    await page.mouse.move(0, 0);
 
     await clearPosted(page);
     await normalRow.click();
@@ -254,10 +258,12 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
       hash: normalHash,
       files: historyChangedFilesFixture(),
     });
-    assert.deepEqual(
-      await page.locator('.hist-details .hist-authors .hist-author').allInnerTexts(),
-      ['Jane Doe', 'Claude Code', 'Grace Hopper'],
-    );
+    assert.equal(await page.locator('.hist-details .hist-hash').innerText(), '2222222');
+    assert.deepEqual(await page.locator('.hist-details .hist-author').allInnerTexts(), [
+      'Jane Doe',
+      'Claude Code',
+      'Grace Hopper',
+    ]);
     assert.deepEqual(
       await page.locator('.hist-file-row').evaluateAll((els) =>
         els.map((el) => [el.dataset.path, el.dataset.status, el.dataset.oldPath ?? null]),
@@ -321,15 +327,18 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
     await send(page, { type: 'commitFiles', repoRoot: REPO, hash: emptyHash, files: [] });
     assert.match(await page.locator('.hist-files-state.empty').innerText(), /No file changes in this commit/);
     const emptyDetails = page.locator(`.hist-files[data-hash="${emptyHash}"] .hist-details`);
-    assert.equal(await emptyDetails.locator('.hist-authors').count(), 0);
     assert.deepEqual(await emptyDetails.locator('.hist-author').allInnerTexts(), ['Bob']);
+    assert.equal(await emptyDetails.locator('.hist-hash').innerText(), '3333333');
+    assert.equal(
+      await page.locator(`.hist-row[data-hash="${emptyHash}"] .hist-row-author`).innerText(),
+      'Bob',
+    );
 
     await send(page, { type: 'locale', locale: 'zh' });
     assert.equal(await page.locator('.hist-files-title').first().innerText(), '更改的文件');
-    assert.match(
-      await page.locator(`.hist-row[data-hash="${normalHash}"]`).getAttribute('title'),
-      /点击查看此提交更改的文件/,
-    );
+    await page.locator(`.hist-row[data-hash="${normalHash}"]`).hover();
+    await page.waitForTimeout(320);
+    assert.equal(await page.locator('.hist-hover-card').count(), 0);
     assert.equal(errors.length, 0);
     await browser.close();
   });
@@ -351,20 +360,21 @@ export async function runHistoryTests({ test, openHarness, send, posted, clearPo
 
     await send(page, { type: 'locale', locale: 'zh' });
     assert.equal(await page.locator('.hist-count').count(), 0);
-    await page.locator('.hist-row').first().locator('.hist-hash').click({ button: 'right' });
+    await page.locator('.hist-row[data-merge="true"]').click();
+    assert.equal(await page.locator('.hist-details .hist-badge').innerText(), '合并');
+    assert.equal(await page.locator('.hist-details .hist-hash').innerText(), '1111111');
+    await page.locator('.hist-details .hist-hash').click({ button: 'right' });
     assert.equal(
       await page.locator('.popover.context-menu .menu-item .menu-label').innerText(),
       '复制哈希值',
     );
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.popover').count(), 0);
-    await page.locator('.hist-row[data-merge="true"]').click();
-    assert.equal(await page.locator('.hist-details .hist-badge').innerText(), '合并');
     assert.equal(await page.locator('#hist-load-more').innerText(), '加载更多');
-    assert.match(
-      await page.locator('.hist-row[data-merge="true"]').getAttribute('title'),
-      /合并提交/,
-    );
+    await page.locator('.hist-row[data-merge="true"]').hover();
+    await page.waitForTimeout(320);
+    assert.equal(await page.locator('.hist-hover-card').count(), 0);
+    await page.mouse.move(0, 0);
     await send(page, { type: 'locale', locale: 'en' });
     assert.equal(await page.locator('.hist-details .hist-badge').innerText(), 'merge');
 

@@ -144,6 +144,8 @@ class GitViewApp {
   private pending: PendingOperation | null = null;
   private pendingFocus: FocusTarget | null = null;
   private viewMode: GitViewDisplayMode = 'flat';
+  private lastRenderedRoot: string | null = null;
+  private lastRenderedViewMode: GitViewDisplayMode | null = null;
   private seq = 0;
 
   start(): void {
@@ -431,11 +433,20 @@ class GitViewApp {
     const pendingFocus = this.pendingFocus;
     const previous = pendingFocus ? null : this.captureFocus();
     this.pendingFocus = null;
+    const previousTree = document.getElementById('gv-tree');
+    const nextRoot = this.state?.active?.root ?? null;
+    const preserveScroll =
+      previousTree !== null &&
+      this.lastRenderedRoot === nextRoot &&
+      this.lastRenderedViewMode === this.viewMode;
+    const treeScrollTop = preserveScroll ? previousTree.scrollTop : 0;
 
     clear(this.root);
     const app = h('div', 'app gitview-app');
     const ctx = this.activeContext();
     if (!ctx) {
+      this.lastRenderedRoot = null;
+      this.lastRenderedViewMode = null;
       app.append(this.buildNoRepo());
       this.root.append(app);
       return;
@@ -454,6 +465,12 @@ class GitViewApp {
     app.append(main);
     app.append(this.buildComposer(active, draft, pending));
     this.root.append(app);
+    this.lastRenderedRoot = active.root;
+    this.lastRenderedViewMode = this.viewMode;
+    const nextTree = document.getElementById('gv-tree');
+    if (nextTree && treeScrollTop > 0) {
+      nextTree.scrollTop = treeScrollTop;
+    }
     this.updateCommitButtons();
     this.restoreFocus(pendingFocus ?? previous);
   }
@@ -1138,7 +1155,9 @@ class GitViewApp {
     row.append(icon(FILE_ICONS.conflicted, 'gv-file-icon'));
     row.append(h('span', 'gv-file-name', file.name));
     if (!tree) {
-      row.append(h('span', 'gv-file-dir', file.directory));
+      const directory = h('span', 'gv-file-dir', file.directory);
+      directory.title = file.path;
+      row.append(directory);
     }
     row.addEventListener('click', () => {
       if (pending) return;
@@ -1172,6 +1191,7 @@ class GitViewApp {
       row.style.setProperty('--gv-depth', String(depth));
     }
     row.title = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
+    const fullTitle = row.title;
     const locked = this.lockSelection(active) || Boolean(pending);
     const checked = locked ? true : !draft.unchecked.has(file.path);
     const box = this.makeCheckbox(
@@ -1197,16 +1217,15 @@ class GitViewApp {
     row.append(icon(FILE_ICONS[file.status], 'gv-file-icon'));
     row.append(h('span', 'gv-file-name', file.name));
     if (!tree) {
-      row.append(h('span', 'gv-file-dir', file.directory));
+      const directory = h('span', 'gv-file-dir', file.directory);
+      directory.title = fullTitle;
+      row.append(directory);
     }
-    row.addEventListener('click', () => {
-      if (pending) return;
+    row.addEventListener('click', (event) => {
+      if (pending || event.detail > 1) return;
       draft.selectedPath = file.path;
       this.saveState();
       this.render();
-    });
-    row.addEventListener('dblclick', () => {
-      if (pending) return;
       postToHost({ type: 'showDiff', repoRoot: active.root, path: file.path });
     });
     row.addEventListener('contextmenu', (event) => {

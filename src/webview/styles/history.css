@@ -230,6 +230,18 @@
   line-height: 18px;
 }
 
+.hist-row-author {
+  flex: 0 0 auto;
+  max-width: 45%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jb-muted);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
 .hist-hash {
   flex: none;
   font-family: var(--jb-code-font);
@@ -246,31 +258,24 @@
   color: var(--jb-muted);
 }
 
-.hist-author {
-  max-width: 45%;
-  flex: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hist-authors {
-  flex: 0 1 auto;
-  min-width: 0;
-  line-height: 16px;
-}
-
-.hist-authors .hist-author {
-  max-width: none;
-  flex: none;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: nowrap;
-}
-
 .hist-meta-sep {
   flex: none;
   opacity: 0.6;
+}
+
+.hist-authors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--jb-muted);
+}
+
+.hist-author {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .hist-date {

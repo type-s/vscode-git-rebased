@@ -326,7 +326,6 @@ class HistoryApp {
   private buildCommitRow(commit: HistoryCommitInfo): HTMLElement {
     const merge = this.isMerge(commit);
     const expanded = this.expanded.has(commit.hash);
-    const dateText = formatHistoryDate(commit.date, this.locale);
     const row = h(
       'div',
       `hist-row${merge ? ' merge' : ''}${expanded ? ' expanded' : ''}`,
@@ -337,14 +336,6 @@ class HistoryApp {
     row.tabIndex = 0;
     row.setAttribute('role', 'button');
     row.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    const tooltip = [
-      this.tr(merge ? 'history.hint.merge' : 'history.hint.commit'),
-      commit.subject,
-      [this.commitAuthors(commit).join(', '), dateText].filter(Boolean).join(' · '),
-      commit.refs.map((ref) => ref.replace(' -> ', ' → ')).join(', '),
-      commit.hash,
-    ].filter((line) => Boolean(line));
-    row.title = tooltip.join('\n');
     row.addEventListener('click', () => this.toggleCommit(commit.hash));
     row.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -371,21 +362,16 @@ class HistoryApp {
     const content = h('div', 'hist-content');
     const top = h('div', 'hist-top');
     const subject = h('span', 'hist-subject', commit.subject || '—');
-    subject.title = commit.subject;
     subject.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       event.stopPropagation();
       this.openCopyMenu(event.clientX, event.clientY, 'message', commit.subject);
     });
     top.append(subject);
-    const hash = h('span', 'hist-hash', commit.shortHash);
-    hash.title = commit.hash;
-    hash.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.openCopyMenu(event.clientX, event.clientY, 'hash', commit.hash);
-    });
-    top.append(hash);
+    const primaryAuthor = (commit.author ?? '').trim();
+    if (primaryAuthor) {
+      top.append(h('span', 'hist-row-author', primaryAuthor));
+    }
     content.append(top);
     row.append(content);
     return row;
@@ -419,35 +405,35 @@ class HistoryApp {
     const merge = this.isMerge(commit);
     const details = h('div', 'hist-details');
     const meta = h('div', 'hist-meta');
-    const authors = this.commitAuthors(commit);
-    if (authors.length === 1) {
-      const author = h('span', 'hist-author', authors[0]);
-      author.title = authors[0];
-      meta.append(author);
-    } else if (authors.length > 1) {
-      const wrap = h('span', 'hist-authors');
-      authors.forEach((name, index) => {
-        if (index > 0) {
-          wrap.append(h('span', 'hist-meta-sep', ', '));
-        }
-        const author = h('span', 'hist-author', name);
-        author.title = name;
-        wrap.append(author);
-      });
-      meta.append(wrap);
-    }
+    const hash = h('span', 'hist-hash', commit.shortHash);
+    hash.title = commit.hash;
+    hash.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openCopyMenu(event.clientX, event.clientY, 'hash', commit.hash);
+    });
+    meta.append(hash);
     const dateText = formatHistoryDate(commit.date, this.locale);
     if (dateText) {
-      if (authors.length > 0) {
-        meta.append(h('span', 'hist-meta-sep', '·'));
-      }
+      meta.append(h('span', 'hist-meta-sep', '·'));
       meta.append(h('span', 'hist-date', dateText));
     }
     if (merge) {
       meta.append(h('span', 'hist-badge', this.tr('history.badge.merge')));
     }
-    if (meta.childNodes.length > 0) {
-      details.append(meta);
+    details.append(meta);
+    const authors = this.commitAuthors(commit);
+    if (authors.length > 0) {
+      const authorRow = h('div', 'hist-authors');
+      authors.forEach((name, index) => {
+        if (index > 0) {
+          authorRow.append(h('span', 'hist-meta-sep', ', '));
+        }
+        const author = h('span', 'hist-author', name);
+        author.title = name;
+        authorRow.append(author);
+      });
+      details.append(authorRow);
     }
     if (commit.refs.length > 0) {
       const refs = h('div', 'hist-refs');
@@ -459,7 +445,7 @@ class HistoryApp {
       }
       details.append(refs);
     }
-    return details.childNodes.length > 0 ? details : null;
+    return details;
   }
 
   private toggleCommit(hash: string): void {
